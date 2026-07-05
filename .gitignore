@@ -6,6 +6,7 @@
 config/
 data/
 backups/
+config-before-restore-*/
 
 # OS/editor files
 .DS_Store
