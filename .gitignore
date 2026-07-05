@@ -1,0 +1,16 @@
+# Local environment
+.env
+*.env.local
+
+# Local Docker state and library folders
+config/
+data/
+
+# OS/editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Logs
+*.log
