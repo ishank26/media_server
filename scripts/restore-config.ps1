@@ -7,7 +7,7 @@ $ErrorActionPreference = "Stop"
 
 $Root = "C:\MediaServer"
 $ConfigPath = Join-Path $Root "config"
-$RestoreTemp = Join-Path $Root "restore-temp"
+$RestoreTemp = Join-Path $env:TEMP "media-server-restore-temp"
 
 if (!(Test-Path $BackupZip)) {
   throw "Backup zip not found: $BackupZip"
