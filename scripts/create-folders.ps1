@@ -12,7 +12,8 @@ $Folders = @(
   "$Root\data\media\movies",
   "$Root\data\media\tv",
   "$Root\data\downloads\incomplete",
-  "$Root\data\downloads\complete"
+  "$Root\data\downloads\complete",
+  "$Root\backups"
 )
 
 foreach ($Folder in $Folders) {
