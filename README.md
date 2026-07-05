@@ -1,0 +1,305 @@
+# Media Server
+
+Starter Docker setup for a Windows laptop running a home media server stack.
+
+## Stack
+
+- **Gluetun**: VPN container using Proton VPN Plus
+- **qBittorrent**: download client, forced through Gluetun
+- **Prowlarr**: indexer manager
+- **Radarr**: movie library manager
+- **Sonarr**: TV library manager
+- **Jellyfin**: media player/server
+
+> Use this stack only for media you own, public-domain media, Creative Commons media, personal videos, or content you otherwise have rights to access and store.
+
+## Network design
+
+qBittorrent shares Gluetun's network:
+
+```text
+Gluetun / Proton VPN
+└── qBittorrent
+
+Normal Docker networking
+├── Jellyfin
+├── Radarr
+├── Sonarr
+└── Prowlarr
+```
+
+This keeps qBittorrent behind Proton VPN while keeping the other apps easy to access from your browser.
+
+## Requirements
+
+1. Windows laptop
+2. Docker Desktop with WSL 2 enabled
+3. Proton VPN Plus
+4. Manual Proton WireGuard private key
+5. At least 30-40 GB free space while testing
+6. Recommended later: external 4 TB+ drive
+
+## First-time setup
+
+### 1. Clone the repo
+
+```powershell
+git clone https://github.com/ishank26/media_server.git
+cd media_server
+```
+
+### 2. Create local folders
+
+```powershell
+.\scripts\create-folders.ps1
+```
+
+This creates folders under:
+
+```text
+C:\MediaServer
+```
+
+### 3. Create your `.env`
+
+```powershell
+copy .env.example .env
+notepad .env
+```
+
+Fill in at least:
+
+```env
+WIREGUARD_PRIVATE_KEY=your_proton_wireguard_private_key
+LAN_SUBNET=192.168.1.0/24
+```
+
+Common LAN subnet examples:
+
+```text
+192.168.1.0/24
+192.168.0.0/24
+10.0.0.0/24
+```
+
+To find your local IP range, run:
+
+```powershell
+ipconfig
+```
+
+If your laptop IP is `192.168.1.23`, use:
+
+```env
+LAN_SUBNET=192.168.1.0/24
+```
+
+If your laptop IP is `192.168.0.23`, use:
+
+```env
+LAN_SUBNET=192.168.0.0/24
+```
+
+### 4. Start the stack
+
+```powershell
+.\scripts\start.ps1
+```
+
+Or directly:
+
+```powershell
+docker compose up -d
+```
+
+### 5. Check logs
+
+```powershell
+.\scripts\logs.ps1 gluetun
+```
+
+Look for a successful VPN connection.
+
+Then check qBittorrent:
+
+```powershell
+.\scripts\logs.ps1 qbittorrent
+```
+
+LinuxServer's qBittorrent image usually prints a temporary Web UI password in the logs the first time it starts.
+
+## App URLs
+
+Open these in your browser:
+
+| App | URL |
+| --- | --- |
+| qBittorrent | http://localhost:8080 |
+| Jellyfin | http://localhost:8096 |
+| Radarr | http://localhost:7878 |
+| Sonarr | http://localhost:8989 |
+| Prowlarr | http://localhost:9696 |
+
+## Folder paths to use inside apps
+
+All containers see the same shared data folder as `/data`.
+
+Use these paths inside the apps:
+
+| Purpose | Container path |
+| --- | --- |
+| Movies | `/data/media/movies` |
+| TV | `/data/media/tv` |
+| Incomplete downloads | `/data/downloads/incomplete` |
+| Complete downloads | `/data/downloads/complete` |
+
+## Configure qBittorrent
+
+In qBittorrent Web UI:
+
+1. Change the default password immediately.
+2. Set incomplete downloads:
+
+```text
+/data/downloads/incomplete
+```
+
+3. Set completed downloads:
+
+```text
+/data/downloads/complete
+```
+
+4. Keep active downloads low while using the laptop:
+
+```text
+Maximum active downloads: 1 or 2
+Maximum active uploads: 1 or 2
+```
+
+## Configure Radarr
+
+1. Open Radarr: http://localhost:7878
+2. Add root folder:
+
+```text
+/data/media/movies
+```
+
+3. Add qBittorrent as download client:
+
+```text
+Host: gluetun
+Port: 8080
+Category: movies
+```
+
+## Configure Sonarr
+
+1. Open Sonarr: http://localhost:8989
+2. Add root folder:
+
+```text
+/data/media/tv
+```
+
+3. Add qBittorrent as download client:
+
+```text
+Host: gluetun
+Port: 8080
+Category: tv
+```
+
+## Configure Prowlarr
+
+1. Open Prowlarr: http://localhost:9696
+2. Add your allowed/legal indexers.
+3. Connect Prowlarr to Radarr:
+
+```text
+Radarr URL: http://radarr:7878
+```
+
+4. Connect Prowlarr to Sonarr:
+
+```text
+Sonarr URL: http://sonarr:8989
+```
+
+## Configure Jellyfin
+
+1. Open Jellyfin: http://localhost:8096
+2. Add movie library:
+
+```text
+/data/media/movies
+```
+
+3. Add TV library:
+
+```text
+/data/media/tv
+```
+
+## Verify qBittorrent is behind the VPN
+
+The simplest first check is:
+
+```powershell
+.\scripts\logs.ps1 gluetun
+```
+
+Confirm Gluetun says the VPN is connected before using qBittorrent.
+
+A better future improvement is to add a container healthcheck and a small verification script. See GitHub Issues for backlog items.
+
+## Stop the stack
+
+```powershell
+.\scripts\stop.ps1
+```
+
+## Useful commands
+
+```powershell
+# Start
+.\scripts\start.ps1
+
+# Stop
+.\scripts\stop.ps1
+
+# View all logs
+.\scripts\logs.ps1
+
+# View one service's logs
+.\scripts\logs.ps1 gluetun
+.\scripts\logs.ps1 qbittorrent
+
+# Update images
+ docker compose pull
+ docker compose up -d
+```
+
+## Storage upgrade path
+
+Current testing path:
+
+```text
+C:\MediaServer\data
+```
+
+Long-term recommendation:
+
+```text
+External 4 TB+ drive
+E:\MediaServer\data
+```
+
+When you add an external drive, update `.env`:
+
+```env
+MEDIA_SERVER_ROOT=E:/MediaServer
+```
+
+Then create the same folder structure on the external drive and restart the stack.
