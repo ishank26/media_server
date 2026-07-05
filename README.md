@@ -244,15 +244,15 @@ Sonarr URL: http://sonarr:8989
 
 ## Verify qBittorrent is behind the VPN
 
-The simplest first check is:
+Run:
 
 ```powershell
-.\scripts\logs.ps1 gluetun
+.\scripts\check-vpn.ps1
 ```
 
-Confirm Gluetun says the VPN is connected before using qBittorrent.
+The script compares the public IP from the Gluetun network path against the normal Windows laptop public IP.
 
-A better future improvement is to add a container healthcheck and a small verification script. See GitHub Issues for backlog items.
+Full guide: [docs/vpn-verification.md](docs/vpn-verification.md)
 
 ## Stop the stack
 
@@ -276,9 +276,18 @@ A better future improvement is to add a container healthcheck and a small verifi
 .\scripts\logs.ps1 gluetun
 .\scripts\logs.ps1 qbittorrent
 
+# Verify VPN route
+.\scripts\check-vpn.ps1
+
+# Back up app config
+.\scripts\backup-config.ps1
+
+# Restore app config
+.\scripts\restore-config.ps1 "C:\MediaServer\backups\media-server-config-YYYYMMDD-HHMMSS.zip"
+
 # Update images
- docker compose pull
- docker compose up -d
+docker compose pull
+docker compose up -d
 ```
 
 ## Storage upgrade path
@@ -302,4 +311,14 @@ When you add an external drive, update `.env`:
 MEDIA_SERVER_ROOT=E:/MediaServer
 ```
 
-Then create the same folder structure on the external drive and restart the stack.
+Full guide: [docs/external-drive-migration.md](docs/external-drive-migration.md)
+
+## Backup and restore
+
+Use this before moving drives, reinstalling Docker Desktop, or migrating to a mini PC:
+
+```powershell
+.\scripts\backup-config.ps1
+```
+
+Full guide: [docs/backup-restore.md](docs/backup-restore.md)
