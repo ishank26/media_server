@@ -5,6 +5,7 @@
 # Local Docker state and library folders
 config/
 data/
+backups/
 
 # OS/editor files
 .DS_Store
