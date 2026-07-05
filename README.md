@@ -254,6 +254,12 @@ The script compares the public IP from the Gluetun network path against the norm
 
 Full guide: [docs/vpn-verification.md](docs/vpn-verification.md)
 
+## Port forwarding
+
+The stack enables Proton/Gluetun port forwarding, but automatic qBittorrent listen-port syncing is still a future improvement because it needs live testing with your running qBittorrent credentials.
+
+Notes: [docs/port-forward-sync.md](docs/port-forward-sync.md)
+
 ## Stop the stack
 
 ```powershell
