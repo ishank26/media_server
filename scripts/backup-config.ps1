@@ -17,3 +17,4 @@ Compress-Archive -Path "$ConfigPath\*" -DestinationPath $ZipPath -Force
 
 Write-Host "Created backup: $ZipPath"
 Write-Host "Keep this file somewhere safe. It may contain app settings and sensitive local configuration."
+Write-Host "Reminder: back up your repo .env separately in a safe place because it contains VPN settings."
