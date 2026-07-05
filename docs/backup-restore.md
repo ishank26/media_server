@@ -62,6 +62,16 @@ Start again with:
 .\scripts\start.ps1
 ```
 
+## Restore safety folder
+
+If config already exists, the restore script moves it to a folder like:
+
+```text
+C:\MediaServer\config-before-restore-YYYYMMDD-HHMMSS
+```
+
+Keep that folder until you confirm the restored apps work.
+
 ## Back up `.env`
 
 Because `.env` contains VPN secrets, do not put it in GitHub.
