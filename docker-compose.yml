@@ -10,6 +10,9 @@ services:
       - VPN_TYPE=${VPN_TYPE}
       - WIREGUARD_PRIVATE_KEY=${WIREGUARD_PRIVATE_KEY}
       - SERVER_COUNTRIES=${SERVER_COUNTRIES}
+      # Optional Proton filters can be added to .env and uncommented here if needed.
+      # - SERVER_CITIES=${SERVER_CITIES}
+      # - SERVER_HOSTNAMES=${SERVER_HOSTNAMES}
       - VPN_PORT_FORWARDING=${VPN_PORT_FORWARDING}
       - FIREWALL_OUTBOUND_SUBNETS=${LAN_SUBNET}
     volumes:
