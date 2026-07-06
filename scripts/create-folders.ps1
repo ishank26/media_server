@@ -1,9 +1,12 @@
 $ErrorActionPreference = "Stop"
 
-$Root = "C:\MediaServer"
+. "$PSScriptRoot\common.ps1"
+
+$Root = Get-MediaServerRoot
 
 $Folders = @(
   "$Root\config\gluetun",
+  "$Root\config\gluetun\wireguard",
   "$Root\config\qbittorrent",
   "$Root\config\jellyfin",
   "$Root\config\radarr",

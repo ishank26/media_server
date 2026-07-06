@@ -5,7 +5,9 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$Root = "C:\MediaServer"
+. "$PSScriptRoot\common.ps1"
+
+$Root = Get-MediaServerRoot
 $ConfigPath = Join-Path $Root "config"
 $RestoreTemp = Join-Path $env:TEMP "media-server-restore-temp"
 
@@ -15,7 +17,11 @@ if (!(Test-Path $BackupZip)) {
 
 Write-Host "Stopping Docker stack before restore..."
 Set-Location (Split-Path -Parent $PSScriptRoot)
-docker compose down
+$Docker = Get-DockerCommand
+& $Docker compose down
+if ($LASTEXITCODE -ne 0) {
+  throw "docker compose down failed."
+}
 
 if (Test-Path $RestoreTemp) {
   Remove-Item -Recurse -Force $RestoreTemp

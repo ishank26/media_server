@@ -1,6 +1,8 @@
 $ErrorActionPreference = "Stop"
 
-$Root = "C:\MediaServer"
+. "$PSScriptRoot\common.ps1"
+
+$Root = Get-MediaServerRoot
 $ConfigPath = Join-Path $Root "config"
 $BackupPath = Join-Path $Root "backups"
 

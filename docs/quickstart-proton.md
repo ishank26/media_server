@@ -1,4 +1,4 @@
-# Proton VPN Quickstart
+# WireGuard VPN Quickstart
 
 Use this after cloning the repo on your Windows laptop.
 
@@ -8,31 +8,30 @@ Use this after cloning the repo on your Windows laptop.
 .\scripts\create-folders.ps1
 ```
 
-## 2. Create your local env file
+## 2. Import your local WireGuard file
 
 ```powershell
-copy .env.example .env
-notepad .env
+.\scripts\import-wireguard-config.ps1 -Source "C:\Users\neo\Downloads\media_server_wireguard-US-FREE-57.conf"
 ```
 
-## 3. Generate a Proton manual WireGuard config
+This creates `.env`, copies the WireGuard profile outside the repo, detects your LAN subnet, and keeps the web UIs bound to localhost.
 
-Recommended Proton choices:
+## 3. Generate a new manual WireGuard config when needed
+
+Recommended choices:
 
 | Setting | Value |
 | --- | --- |
 | Protocol | WireGuard |
 | Platform | Linux, Router, or Generic WireGuard |
 | Country | United States, or nearest country |
-| Server type | P2P-capable server if shown |
-| Port forwarding | Enabled |
+| Server type | P2P-capable server if your plan supports it |
+| Port forwarding | Enabled only if your plan supports it |
 | NetShield | Off for first setup |
 | Moderate NAT | Off for first setup |
 | VPN Accelerator | On if available |
 
-Open the downloaded config file in Notepad. Copy the value after `PrivateKey =` and paste only that value into `.env` as `WIREGUARD_PRIVATE_KEY`.
-
-Do not commit `.env`.
+Import the downloaded config with `scripts/import-wireguard-config.ps1`. Do not commit `.env` or the WireGuard config.
 
 Full details: [proton-wireguard.md](proton-wireguard.md)
 

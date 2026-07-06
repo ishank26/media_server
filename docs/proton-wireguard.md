@@ -26,7 +26,23 @@ When generating the Proton manual WireGuard configuration, use these settings:
 | Moderate NAT | Off for first setup |
 | VPN Accelerator | On, if available |
 
-## What to copy from the Proton `.conf` file
+## Recommended setup for a full `.conf` file
+
+Use the import script:
+
+```powershell
+.\scripts\import-wireguard-config.ps1 -Source "C:\Users\neo\Downloads\media_server_wireguard-US-FREE-57.conf"
+```
+
+This copies the full profile to:
+
+```text
+C:\MediaServer\config\gluetun\wireguard\wg0.conf
+```
+
+and configures Gluetun in custom-provider WireGuard mode. This keeps the private key out of the repo `.env` file.
+
+## Legacy Proton-provider mode
 
 Download the generated WireGuard `.conf` file and open it in Notepad.
 
@@ -44,7 +60,7 @@ Endpoint = ...
 AllowedIPs = 0.0.0.0/0, ::/0
 ```
 
-For the default repo setup, copy only this value:
+If you choose Proton-provider mode instead of the full-config import, copy only this value:
 
 ```ini
 PrivateKey = xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx=
@@ -60,17 +76,27 @@ Do not paste the words `PrivateKey =`.
 
 ## Recommended `.env` values
 
-Start with:
+For full-config mode, start with:
+
+```env
+VPN_SERVICE_PROVIDER=custom
+VPN_TYPE=wireguard
+WIREGUARD_CONFIG_MODE=file
+SERVER_COUNTRIES=
+VPN_PORT_FORWARDING=off
+```
+
+For Proton-provider mode, start with:
 
 ```env
 VPN_SERVICE_PROVIDER=protonvpn
 VPN_TYPE=wireguard
 WIREGUARD_PRIVATE_KEY=your_private_key_here
 SERVER_COUNTRIES=United States
-VPN_PORT_FORWARDING=on
+VPN_PORT_FORWARDING=off
 ```
 
-Keep the server selection simple at first. Use only `SERVER_COUNTRIES` until the VPN connects successfully.
+Keep the server selection simple at first. Use only `SERVER_COUNTRIES` until the VPN connects successfully. Enable port forwarding only if your VPN plan supports it.
 
 ## Optional server filters
 

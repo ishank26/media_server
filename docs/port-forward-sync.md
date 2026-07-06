@@ -4,13 +4,13 @@ This is a future improvement.
 
 ## Current state
 
-The stack enables Proton/Gluetun port forwarding with:
+The stack keeps VPN port forwarding off by default with:
 
 ```env
-VPN_PORT_FORWARDING=on
+VPN_PORT_FORWARDING=off
 ```
 
-Gluetun can receive a forwarded port from Proton. qBittorrent can work without automatic sync, but performance may improve if qBittorrent's listening port matches the forwarded VPN port.
+Some VPN plans can provide a forwarded port. qBittorrent can work without automatic sync, but performance may improve if qBittorrent's listening port matches the forwarded VPN port.
 
 ## Why this is not automated yet
 

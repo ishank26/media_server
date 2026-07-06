@@ -4,7 +4,7 @@ Starter Docker setup for a Windows laptop running a home media server stack.
 
 ## Stack
 
-- **Gluetun**: VPN container using Proton VPN Plus
+- **Gluetun**: VPN container using a full WireGuard config file
 - **qBittorrent**: download client, forced through Gluetun
 - **Prowlarr**: indexer manager
 - **Radarr**: movie library manager
@@ -34,8 +34,8 @@ This keeps qBittorrent behind Proton VPN while keeping the other apps easy to ac
 
 1. Windows laptop
 2. Docker Desktop with WSL 2 enabled
-3. Proton VPN Plus
-4. Manual Proton WireGuard private key
+3. WireGuard VPN profile for Gluetun
+4. P2P/port-forwarding VPN plan recommended for long-term torrent performance
 5. At least 30-40 GB free space while testing
 6. Recommended later: external 4 TB+ drive
 
@@ -60,44 +60,46 @@ This creates folders under:
 C:\MediaServer
 ```
 
-### 3. Create your `.env`
+### 3. Import your WireGuard config
+
+```powershell
+.\scripts\import-wireguard-config.ps1 -Source "C:\Users\neo\Downloads\media_server_wireguard-US-FREE-57.conf"
+```
+
+This creates `.env`, copies the WireGuard profile to:
+
+```text
+C:\MediaServer\config\gluetun\wireguard\wg0.conf
+```
+
+and sets private localhost bindings for the app web UIs.
+
+If your VPN plan supports port forwarding, import with:
+
+```powershell
+.\scripts\import-wireguard-config.ps1 -Source "C:\Path\To\wireguard.conf" -EnablePortForwarding
+```
+
+You can also create `.env` manually:
 
 ```powershell
 copy .env.example .env
 notepad .env
 ```
 
-Fill in at least:
+For manual setup, set at least:
 
 ```env
-WIREGUARD_PRIVATE_KEY=your_proton_wireguard_private_key
-LAN_SUBNET=192.168.1.0/24
+MEDIA_SERVER_ROOT=C:/MediaServer
+LAN_SUBNET=192.168.0.0/24
+VPN_SERVICE_PROVIDER=custom
+VPN_TYPE=wireguard
 ```
 
-Common LAN subnet examples:
+and place the WireGuard profile at:
 
 ```text
-192.168.1.0/24
-192.168.0.0/24
-10.0.0.0/24
-```
-
-To find your local IP range, run:
-
-```powershell
-ipconfig
-```
-
-If your laptop IP is `192.168.1.23`, use:
-
-```env
-LAN_SUBNET=192.168.1.0/24
-```
-
-If your laptop IP is `192.168.0.23`, use:
-
-```env
-LAN_SUBNET=192.168.0.0/24
+C:\MediaServer\config\gluetun\wireguard\wg0.conf
 ```
 
 ### 4. Start the stack
@@ -256,9 +258,13 @@ Full guide: [docs/vpn-verification.md](docs/vpn-verification.md)
 
 ## Port forwarding
 
-The stack enables Proton/Gluetun port forwarding, but automatic qBittorrent listen-port syncing is still a future improvement because it needs live testing with your running qBittorrent credentials.
+Port forwarding is off by default because many free VPN plans do not support it. Enable it only for a VPN plan that explicitly supports forwarded ports.
 
 Notes: [docs/port-forward-sync.md](docs/port-forward-sync.md)
+
+## Private scaling plan
+
+The default setup binds app web UIs to localhost for private use. For storage growth, LAN-only Jellyfin access, remote private access, and when to move to a dedicated host, see [docs/private-scaling-plan.md](docs/private-scaling-plan.md).
 
 ## Stop the stack
 
