@@ -7,11 +7,26 @@ function Invoke-DockerCaptured {
   param([Parameter(Mandatory = $true)][string[]]$Arguments)
 
   $Docker = Get-DockerCommand
-  $Output = @(& $Docker @Arguments 2>&1)
-  $ExitCode = $LASTEXITCODE
+  $PreviousErrorActionPreference = $ErrorActionPreference
+  try {
+    # Docker commands in the privacy harness intentionally fail during negative
+    # checks (for example, an image-inspect cache miss and kill-switch probes).
+    # Windows PowerShell can promote redirected native stderr to a terminating
+    # NativeCommandError when the caller uses ErrorActionPreference=Stop. Capture
+    # the native result under Continue and decide success exclusively from the
+    # native exit code instead.
+    $ErrorActionPreference = "Continue"
+    $Output = @(& $Docker @Arguments 2>&1)
+    $ExitCode = $LASTEXITCODE
+  }
+  finally {
+    $ErrorActionPreference = $PreviousErrorActionPreference
+  }
+
+  $OutputText = @($Output | ForEach-Object { [string]$_ }) -join "`n"
   return [pscustomobject]@{
     ExitCode = $ExitCode
-    Output = ($Output -join "`n").Trim()
+    Output = $OutputText.Trim()
   }
 }
 
