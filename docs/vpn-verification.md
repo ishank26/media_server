@@ -1,64 +1,28 @@
 # VPN Verification
 
-This guide helps confirm that qBittorrent is using the Gluetun/Proton VPN network path.
+This guide covers the fail-closed network baseline for qBittorrent behind Gluetun.
 
-## Before you start
+## Security boundary
 
-Start the stack:
-
-```powershell
-.\scripts\start.ps1
-```
-
-Confirm Gluetun is healthy:
-
-```powershell
-.\scripts\logs.ps1 gluetun
-```
-
-Look for messages showing that the VPN tunnel is connected.
-
-## Run the check
-
-```powershell
-.\scripts\check-vpn.ps1
-```
-
-The script prints two public IP checks:
-
-1. Public IP through the Gluetun container network
-2. Public IP from the Windows laptop directly
-
-## Expected result
-
-The two IP addresses should usually be different.
-
-```text
-VPN path public IP:     Proton VPN server IP
-Normal laptop public IP: Your ISP public IP
-```
-
-If they are different and Gluetun logs show a healthy tunnel, containers using `network_mode: service:gluetun` should be using the VPN path.
-
-## What this verifies
-
-This verifies the network route used by containers attached to Gluetun.
-
-In this repo, qBittorrent is configured like this:
+qBittorrent uses:
 
 ```yaml
 network_mode: service:gluetun
 ```
 
-That means qBittorrent shares Gluetun's network stack.
+It therefore shares Gluetun's network namespace and has no independent Docker egress path. The Gluetun namespace explicitly disables IPv6, uses DNS-over-TLS upstream resolution with IPv6 DNS disabled, and does not receive a broad `FIREWALL_OUTBOUND_SUBNETS` exception.
 
-## What this does not verify
+Gluetun's firewall is the runtime kill switch. Docker health is used only to gate qBittorrent cold start.
 
-This does not make any legal claim about downloads. Only use this stack for media you own, public-domain media, Creative Commons media, personal videos, or content you otherwise have rights to access and store.
+## Baseline validation
 
-## Troubleshooting
+Render the effective Compose configuration:
 
-### Gluetun is not running
+```powershell
+docker compose config
+```
+
+Confirm there is no `FIREWALL_OUTBOUND_SUBNETS` entry and that Gluetun has the IPv6-disable sysctls and explicit DNS settings.
 
 Start the stack:
 
@@ -66,45 +30,89 @@ Start the stack:
 .\scripts\start.ps1
 ```
 
-Then inspect logs:
+Confirm Docker reports Gluetun healthy:
+
+```powershell
+docker inspect -f '{{.State.Health.Status}}' gluetun
+```
+
+Confirm the tunnel exists:
+
+```powershell
+docker exec gluetun ip link show tun0
+```
+
+Confirm qBittorrent and Gluetun share the same network namespace:
+
+```powershell
+docker exec gluetun readlink /proc/1/ns/net
+docker exec qbittorrent readlink /proc/1/ns/net
+```
+
+The namespace identifiers must match.
+
+Confirm public IPv6 is unavailable from the shared namespace. A failure is expected:
+
+```powershell
+docker exec gluetun sh -c 'wget -6 -qO- --timeout=5 https://api64.ipify.org'
+```
+
+If the image/tool does not support that probe, use an equivalent neutral IPv6-only HTTPS probe and record the expected failure.
+
+## Current route check
+
+Run:
+
+```powershell
+.\scripts\check-vpn.ps1
+```
+
+The compatibility script compares the public IP from the Gluetun network path against the Windows host public IP. A healthy VPN path should resolve to a different public IP.
+
+This comparison is useful but is not the authoritative kill-switch proof. The security hardening backlog adds a dedicated `verify-privacy.ps1` harness that intentionally stops only VPN operation while keeping Gluetun and its firewall alive, then proves public TCP/DNS are blocked and recovery returns through the VPN.
+
+## Application connectivity
+
+Radarr and Sonarr should reach qBittorrent through Docker networking:
+
+```text
+http://gluetun:8080
+```
+
+Do not restore a physical-LAN Gluetun egress exception if application connectivity fails. Diagnose Docker network membership and service addressing instead.
+
+## Troubleshooting
+
+### Gluetun is unhealthy
+
+Inspect logs:
 
 ```powershell
 .\scripts\logs.ps1 gluetun
 ```
 
-### qBittorrent opens but VPN check fails
+Check the imported WireGuard profile at:
 
-Stop the stack:
-
-```powershell
-.\scripts\stop.ps1
+```text
+C:\MediaServer\config\gluetun\wireguard\wg0.conf
 ```
 
-Check `.env` values:
+and verify the profile is valid for the configured VPN provider.
 
-```env
-VPN_SERVICE_PROVIDER=protonvpn
-VPN_TYPE=wireguard
-WIREGUARD_PRIVATE_KEY=your_key_here
-VPN_PORT_FORWARDING=on
-```
+### qBittorrent does not start
 
-Restart:
-
-```powershell
-.\scripts\start.ps1
-```
+qBittorrent is gated on Gluetun `service_healthy`. Inspect Gluetun health and logs first. Do not weaken the dependency to make qBittorrent start before the VPN is ready.
 
 ### Browser cannot open qBittorrent
 
-Make sure `.env` has the right LAN subnet:
+The Web UI is published through Gluetun and should normally be loopback-only:
 
-```env
-LAN_SUBNET=192.168.1.0/24
+```text
+http://127.0.0.1:8080
 ```
 
-If your laptop IP is `192.168.0.x`, use:
+Confirm `QBITTORRENT_BIND_IP=127.0.0.1` and the expected WebUI port in `.env`, then inspect both container logs.
 
-```env
-LAN_SUBNET=192.168.0.0/24
-```
+## Safety
+
+Verification uses neutral HTTPS/DNS probes. No torrent traffic is required for security testing.
