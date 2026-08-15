@@ -1,0 +1,89 @@
+[CmdletBinding()]
+param()
+
+$ErrorActionPreference = "Stop"
+
+. "$PSScriptRoot\common.ps1"
+
+$Docker = Get-DockerCommand
+$Failed = $false
+
+function Invoke-ContainmentCheck {
+  param(
+    [Parameter(Mandatory = $true)][string]$Name,
+    [Parameter(Mandatory = $true)][scriptblock]$Test
+  )
+
+  try {
+    $Passed = [bool](& $Test)
+  }
+  catch {
+    $Passed = $false
+  }
+
+  if ($Passed) {
+    Write-Host "[PASS] $Name"
+  }
+  else {
+    Write-Host "[FAIL] $Name"
+    $script:Failed = $true
+  }
+}
+
+Invoke-ContainmentCheck "QBIT_DOWNLOADS_RW" {
+  & $Docker exec qbittorrent sh -c 'touch /data/downloads/.containment-test && rm -f /data/downloads/.containment-test' 2>$null
+  return ($LASTEXITCODE -eq 0)
+}
+
+Invoke-ContainmentCheck "QBIT_FINAL_MEDIA_ABSENT" {
+  & $Docker exec qbittorrent sh -c 'test ! -e /data/media' 2>$null
+  return ($LASTEXITCODE -eq 0)
+}
+
+Invoke-ContainmentCheck "JELLYFIN_MEDIA_READ_ONLY" {
+  & $Docker exec jellyfin sh -c 'touch /data/media/movies/.containment-write-test >/dev/null 2>&1' 2>$null
+  $WriteSucceeded = ($LASTEXITCODE -eq 0)
+  if ($WriteSucceeded) {
+    & $Docker exec jellyfin sh -c 'rm -f /data/media/movies/.containment-write-test' 2>$null | Out-Null
+  }
+  return (-not $WriteSucceeded)
+}
+
+Invoke-ContainmentCheck "RADARR_CAN_RESOLVE_GLUETUN" {
+  & $Docker exec radarr getent hosts gluetun 2>$null | Out-Null
+  return ($LASTEXITCODE -eq 0)
+}
+
+Invoke-ContainmentCheck "SONARR_CAN_RESOLVE_GLUETUN" {
+  & $Docker exec sonarr getent hosts gluetun 2>$null | Out-Null
+  return ($LASTEXITCODE -eq 0)
+}
+
+Invoke-ContainmentCheck "PROWLARR_CAN_RESOLVE_ARR" {
+  & $Docker exec prowlarr getent hosts radarr 2>$null | Out-Null
+  $RadarrOk = ($LASTEXITCODE -eq 0)
+  & $Docker exec prowlarr getent hosts sonarr 2>$null | Out-Null
+  $SonarrOk = ($LASTEXITCODE -eq 0)
+  return ($RadarrOk -and $SonarrOk)
+}
+
+Invoke-ContainmentCheck "PROWLARR_CANNOT_RESOLVE_GLUETUN" {
+  & $Docker exec prowlarr getent hosts gluetun 2>$null | Out-Null
+  return ($LASTEXITCODE -ne 0)
+}
+
+Invoke-ContainmentCheck "JELLYFIN_ISOLATED_FROM_ARR" {
+  & $Docker exec jellyfin getent hosts radarr 2>$null | Out-Null
+  $RadarrVisible = ($LASTEXITCODE -eq 0)
+  & $Docker exec jellyfin getent hosts sonarr 2>$null | Out-Null
+  $SonarrVisible = ($LASTEXITCODE -eq 0)
+  return (-not $RadarrVisible -and -not $SonarrVisible)
+}
+
+if ($Failed) {
+  Write-Host "CONTAINMENT TESTS FAILED"
+  exit 1
+}
+
+Write-Host "ALL CONTAINMENT TESTS PASSED"
+exit 0
