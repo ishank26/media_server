@@ -19,6 +19,32 @@ function Assert-QbittorrentRuntimeReady {
   }
 }
 
+function Resolve-QbittorrentCredential {
+  param(
+    [PSCredential]$Credential,
+    [string]$CredentialPath
+  )
+
+  if ($Credential) {
+    return $Credential
+  }
+
+  if (-not $CredentialPath) {
+    $CredentialPath = Join-Path (Get-MediaServerSecretsRoot) "qbittorrent\credential.xml"
+  }
+
+  if (-not (Test-Path -LiteralPath $CredentialPath -PathType Leaf)) {
+    throw "qBittorrent credential file not found at '$CredentialPath'. Run scripts/save-qbittorrent-credential.ps1 or pass -Credential."
+  }
+
+  $Imported = Import-Clixml -LiteralPath $CredentialPath
+  if ($Imported -isnot [PSCredential]) {
+    throw "Credential file '$CredentialPath' did not contain a PSCredential."
+  }
+
+  return $Imported
+}
+
 function Connect-QbittorrentWebApi {
   param(
     [Parameter(Mandatory = $true)]
