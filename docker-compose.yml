@@ -23,11 +23,15 @@ services:
       # Keep DNS behavior explicit so resolver traffic cannot silently drift to plaintext/LAN DNS.
       - DNS_UPSTREAM_RESOLVER_TYPE=dot
       - DNS_UPSTREAM_IPV6=off
+      # All control-server routes remain private. The auth file is generated locally and never committed.
+      - HTTP_CONTROL_SERVER_AUTH_CONFIG_FILEPATH=/run/media-server-secrets/gluetun/control-auth.toml
     volumes:
       - ${MEDIA_SERVER_ROOT}/config/gluetun:/gluetun
+      - ${MEDIA_SERVER_ROOT}/secrets/gluetun:/run/media-server-secrets/gluetun:ro
     ports:
       # qBittorrent Web UI is exposed through Gluetun because qBittorrent shares Gluetun's network.
       - ${QBITTORRENT_BIND_IP}:${QBITTORRENT_WEBUI_PORT}:8080
+      # Intentionally do not publish Gluetun control-server port 8000.
     restart: unless-stopped
 
   qbittorrent:
