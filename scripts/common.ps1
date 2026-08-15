@@ -43,34 +43,6 @@ function Get-MediaServerRoot {
   return ConvertTo-WindowsPath $Values["MEDIA_SERVER_ROOT"]
 }
 
-function Get-DetectedLanSubnet {
-  $Address = Get-NetIPAddress -AddressFamily IPv4 |
-    Where-Object {
-      $_.IPAddress -ne "127.0.0.1" -and
-      $_.IPAddress -notlike "169.254*" -and
-      $_.InterfaceAlias -notmatch "vEthernet|Loopback|Docker|WSL"
-    } |
-    Sort-Object PrefixLength -Descending |
-    Select-Object -First 1
-
-  if (-not $Address) {
-    return "192.168.1.0/24"
-  }
-
-  $Octets = $Address.IPAddress.Split(".")
-  switch ($Address.PrefixLength) {
-    8 { return "$($Octets[0]).0.0.0/8" }
-    16 { return "$($Octets[0]).$($Octets[1]).0.0/16" }
-    24 { return "$($Octets[0]).$($Octets[1]).$($Octets[2]).0/24" }
-    default {
-      if ($Address.IPAddress -like "10.*") {
-        return "10.0.0.0/8"
-      }
-      return "$($Octets[0]).$($Octets[1]).$($Octets[2]).0/24"
-    }
-  }
-}
-
 function Get-DockerCommand {
   $DefaultDockerDir = "C:\Program Files\Docker\Docker\resources\bin"
   if (Test-Path -LiteralPath $DefaultDockerDir) {
