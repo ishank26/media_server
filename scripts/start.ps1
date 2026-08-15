@@ -20,7 +20,7 @@ function Fail-PrivacyStart {
 function Wait-ContainerHealth {
   param(
     [Parameter(Mandatory = $true)][string]$ContainerName,
-    [int]$TimeoutSec = 120
+    [int]$TimeoutSec = 240
   )
 
   $Deadline = (Get-Date).AddSeconds($TimeoutSec)
@@ -165,8 +165,8 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Write-Host "Waiting for Gluetun health..."
-if (-not (Wait-ContainerHealth -ContainerName "gluetun" -TimeoutSec 120)) {
-  Fail-PrivacyStart "Gluetun did not reach Docker healthy state. Containers were left running for diagnosis."
+if (-not (Wait-ContainerHealth -ContainerName "gluetun" -TimeoutSec 240)) {
+  Fail-PrivacyStart "Gluetun did not reach Docker healthy state within 240 seconds. Containers were left running for diagnosis."
 }
 
 $QbitPort = 8080
