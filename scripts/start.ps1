@@ -20,13 +20,18 @@ function Fail-PrivacyStart {
 function Wait-ContainerHealth {
   param(
     [Parameter(Mandatory = $true)][string]$ContainerName,
-    [int]$TimeoutSec = 120
+    [int]$TimeoutSec = 240
   )
 
   $Deadline = (Get-Date).AddSeconds($TimeoutSec)
   do {
-    $Health = (& $Docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' $ContainerName 2>$null | Select-Object -First 1)
-    if ($LASTEXITCODE -eq 0 -and $Health -and $Health.Trim() -eq "healthy") {
+    # Capture docker's native exit code immediately. In Windows PowerShell, reading
+    # $LASTEXITCODE after piping native output through a PowerShell cmdlet can observe
+    # stale state and make an already-healthy container wait until timeout.
+    $InspectOutput = @(& $Docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' $ContainerName 2>$null)
+    $InspectExit = $LASTEXITCODE
+    $Health = $InspectOutput | Select-Object -First 1
+    if ($InspectExit -eq 0 -and $Health -and $Health.Trim() -eq "healthy") {
       return $true
     }
     Start-Sleep -Seconds 2
@@ -160,8 +165,8 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Write-Host "Waiting for Gluetun health..."
-if (-not (Wait-ContainerHealth -ContainerName "gluetun" -TimeoutSec 120)) {
-  Fail-PrivacyStart "Gluetun did not reach Docker healthy state. Containers were left running for diagnosis."
+if (-not (Wait-ContainerHealth -ContainerName "gluetun" -TimeoutSec 240)) {
+  Fail-PrivacyStart "Gluetun did not reach Docker healthy state within 240 seconds. Containers were left running for diagnosis."
 }
 
 $QbitPort = 8080
