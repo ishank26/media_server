@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
-  [Parameter(Mandatory = $true)]
   [PSCredential]$Credential,
+  [string]$CredentialPath,
   [string]$BaseUri = "http://127.0.0.1:8080",
   [string]$InterfaceName = "tun0"
 )
@@ -12,8 +12,9 @@ $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\lib\qbittorrent-api.ps1"
 
 try {
+  $ResolvedCredential = Resolve-QbittorrentCredential -Credential $Credential -CredentialPath $CredentialPath
   Assert-QbittorrentRuntimeReady -InterfaceName $InterfaceName
-  $Session = Connect-QbittorrentWebApi -Credential $Credential -BaseUri $BaseUri
+  $Session = Connect-QbittorrentWebApi -Credential $ResolvedCredential -BaseUri $BaseUri
   $Policy = Get-QbittorrentSecurityPolicy -InterfaceName $InterfaceName
   $Preferences = Get-QbittorrentPreferences -Session $Session -BaseUri $BaseUri
   Assert-QbittorrentPolicySupported -Preferences $Preferences -Policy $Policy
