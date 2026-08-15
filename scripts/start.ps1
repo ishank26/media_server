@@ -25,8 +25,13 @@ function Wait-ContainerHealth {
 
   $Deadline = (Get-Date).AddSeconds($TimeoutSec)
   do {
-    $Health = (& $Docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' $ContainerName 2>$null | Select-Object -First 1)
-    if ($LASTEXITCODE -eq 0 -and $Health -and $Health.Trim() -eq "healthy") {
+    # Capture docker's native exit code immediately. In Windows PowerShell, reading
+    # $LASTEXITCODE after piping native output through a PowerShell cmdlet can observe
+    # stale state and make an already-healthy container wait until timeout.
+    $InspectOutput = @(& $Docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' $ContainerName 2>$null)
+    $InspectExit = $LASTEXITCODE
+    $Health = $InspectOutput | Select-Object -First 1
+    if ($InspectExit -eq 0 -and $Health -and $Health.Trim() -eq "healthy") {
       return $true
     }
     Start-Sleep -Seconds 2
