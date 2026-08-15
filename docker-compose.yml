@@ -119,8 +119,7 @@ services:
     restart: unless-stopped
 
 networks:
-  # Internal-only so adding Gluetun here does not grant the shared qBittorrent namespace another public egress gateway.
+  # Gluetun needs ordinary Docker egress here to establish the VPN; its firewall remains the kill switch for the shared namespace.
   download_control:
-    internal: true
   arr_control:
   jellyfin_net:
