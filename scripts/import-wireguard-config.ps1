@@ -74,6 +74,7 @@ Set-Content -LiteralPath $WireGuardDest -Value $SanitizedLines
 Set-EnvLine "MEDIA_SERVER_ROOT" ($Root.Replace("\", "/"))
 Set-EnvLine "VPN_SERVICE_PROVIDER" "custom"
 Set-EnvLine "VPN_TYPE" "wireguard"
+Set-EnvLine "WIREGUARD_PRIVATE_KEY" ""
 Set-EnvLine "VPN_PORT_FORWARDING" ($(if ($EnablePortForwarding) { "on" } else { "off" }))
 Set-EnvLine "VPN_PORT_FORWARDING_PROVIDER" ($(if ($EnablePortForwarding) { "protonvpn" } else { "" }))
 Set-EnvLine "SERVER_COUNTRIES" ""
@@ -85,5 +86,6 @@ Set-EnvLine "WIREGUARD_CONFIG_MODE" "file"
 Set-Content -LiteralPath $EnvPath -Value $Lines
 
 Write-Host "Imported WireGuard config to $WireGuardDest"
+Write-Host "Cleared WIREGUARD_PRIVATE_KEY from .env so the imported full profile remains authoritative."
 Write-Host "Updated .env for private local bindings. No broad LAN egress exception is configured for Gluetun."
 Write-Host "VPN port forwarding is $($(if ($EnablePortForwarding) { "enabled with Proton VPN provider handling" } else { "disabled" }))."
