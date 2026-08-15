@@ -2,11 +2,18 @@
 .env
 *.env.local
 
-# Local Docker state and library folders
+# Local Docker state, media, backups, and secrets
 config/
 data/
 backups/
+secrets/
 config-before-restore-*/
+
+# Defense in depth for secret-bearing files if a custom root points into the repo
+**/credential.xml
+**/privacy-test-api-key
+**/port-sync-api-key
+**/wg0.conf
 
 # OS/editor files
 .DS_Store
