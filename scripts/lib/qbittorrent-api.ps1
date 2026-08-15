@@ -8,8 +8,10 @@ function Assert-QbittorrentRuntimeReady {
   )
 
   $Docker = Get-DockerCommand
-  $InspectOutput = & $Docker inspect -f '{{.State.Running}}' $ContainerName 2>$null
-  if ($LASTEXITCODE -ne 0 -or -not $InspectOutput -or $InspectOutput[0].Trim() -ne "true") {
+  $InspectOutput = @(& $Docker inspect -f '{{.State.Running}}' $ContainerName 2>$null)
+  $InspectExit = $LASTEXITCODE
+  $InspectValue = $InspectOutput | Select-Object -First 1
+  if ($InspectExit -ne 0 -or -not $InspectValue -or ([string]$InspectValue).Trim() -ne "true") {
     throw "qBittorrent container '$ContainerName' is not running."
   }
 
