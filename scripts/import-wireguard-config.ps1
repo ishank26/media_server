@@ -76,6 +76,7 @@ Set-EnvLine "LAN_SUBNET" (Get-DetectedLanSubnet)
 Set-EnvLine "VPN_SERVICE_PROVIDER" "custom"
 Set-EnvLine "VPN_TYPE" "wireguard"
 Set-EnvLine "VPN_PORT_FORWARDING" ($(if ($EnablePortForwarding) { "on" } else { "off" }))
+Set-EnvLine "VPN_PORT_FORWARDING_PROVIDER" ($(if ($EnablePortForwarding) { "protonvpn" } else { "" }))
 Set-EnvLine "SERVER_COUNTRIES" ""
 Set-EnvLine "QBITTORRENT_BIND_IP" "127.0.0.1"
 Set-EnvLine "APP_BIND_IP" "127.0.0.1"
@@ -86,4 +87,4 @@ Set-Content -LiteralPath $EnvPath -Value $Lines
 
 Write-Host "Imported WireGuard config to $WireGuardDest"
 Write-Host "Updated .env for private local bindings and detected LAN subnet."
-Write-Host "VPN port forwarding is $($(if ($EnablePortForwarding) { "enabled" } else { "disabled" }))."
+Write-Host "VPN port forwarding is $($(if ($EnablePortForwarding) { "enabled with Proton VPN provider handling" } else { "disabled" }))."
