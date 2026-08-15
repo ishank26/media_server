@@ -9,9 +9,9 @@ function Assert-QbittorrentRuntimeReady {
 
   $Docker = Get-DockerCommand
   $InspectOutput = @(& $Docker inspect -f '{{.State.Running}}' $ContainerName 2>$null)
-  $InspectExit = $LASTEXITCODE
-  $InspectValue = $InspectOutput | Select-Object -First 1
-  if ($InspectExit -ne 0 -or -not $InspectValue -or ([string]$InspectValue).Trim() -ne "true") {
+  $InspectExitCode = $LASTEXITCODE
+  $Running = $InspectOutput | Select-Object -First 1
+  if ($InspectExitCode -ne 0 -or -not $Running -or ([string]$Running).Trim() -ne "true") {
     throw "qBittorrent container '$ContainerName' is not running."
   }
 
@@ -75,7 +75,9 @@ function Connect-QbittorrentWebApi {
     $PlainPassword = $null
   }
 
-  if ($Response.StatusCode -ne 200 -or $Response.Content.Trim() -ne "Ok.") {
+  $LegacyOk = ($Response.StatusCode -eq 200 -and $Response.Content -and $Response.Content.Trim() -eq "Ok.")
+  $NoContentOk = ($Response.StatusCode -eq 204)
+  if (-not ($LegacyOk -or $NoContentOk)) {
     throw "qBittorrent Web API authentication failed."
   }
 
