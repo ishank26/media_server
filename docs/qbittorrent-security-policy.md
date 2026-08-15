@@ -20,55 +20,72 @@ The repository owns these Web API preferences:
 
 If a future qBittorrent version removes or renames a required preference, the scripts fail closed. Update the repository only after identifying the supported equivalent; never fall back to `Any Interface` merely to make the test pass.
 
-## Credentials
+## Protected credential storage
 
-Host-run automation accepts a PowerShell `PSCredential`. Do not place the qBittorrent password in `.env`, Compose, Git, or command-line text.
+Do not place the qBittorrent password in `.env`, Compose, Git, logs, or command-line text.
 
-Create the credential interactively:
+Provision the local secret directories, then save a DPAPI-protected `PSCredential`:
+
+```powershell
+.\scripts\create-folders.ps1
+.\scripts\save-qbittorrent-credential.ps1
+```
+
+The default file is:
+
+```text
+C:\MediaServer\secrets\qbittorrent\credential.xml
+```
+
+`Export-Clixml` protects the credential for the Windows user/computer context that created it, and the bootstrap script restricts the file ACL to that identity and SYSTEM when `icacls.exe` is available.
+
+The hardening and policy-test scripts load this protected file by default, so normal use does not put a password in the PowerShell command line:
+
+```powershell
+.\scripts\harden-qbittorrent.ps1
+.\scripts\test-qbittorrent-policy.ps1
+```
+
+For temporary integration testing, callers may instead pass an in-memory `PSCredential` object:
 
 ```powershell
 $QbitCredential = Get-Credential -UserName admin -Message "qBittorrent Web UI credential"
-```
-
-Then run the scripts using the in-memory credential object:
-
-```powershell
 .\scripts\harden-qbittorrent.ps1 -Credential $QbitCredential
-.\scripts\test-qbittorrent-policy.ps1 -Credential $QbitCredential
 ```
 
-A later secrets-hardening work item adds protected local credential-file loading; the password must still remain outside `.env` and Git.
+Do not copy the protected credential file between Windows identities and assume it remains usable; regenerate it under the intended execution identity.
 
 ## Enforcement workflow
 
 `harden-qbittorrent.ps1`:
 
-1. Requires the qBittorrent container to be running.
-2. Requires `tun0` to exist in qBittorrent's shared network namespace.
-3. Authenticates to the Web API without printing the credential.
-4. Reads current preferences and verifies every required key is supported.
-5. Changes only security-owned preferences that are drifted.
-6. Reads preferences again and fails if any required value is still non-compliant.
-7. Performs no mutation when the client is already compliant.
+1. resolves a protected/in-memory credential without printing it;
+2. requires the qBittorrent container to be running;
+3. requires `tun0` to exist in qBittorrent's shared network namespace;
+4. authenticates to the Web API;
+5. reads current preferences and verifies every required key is supported;
+6. changes only security-owned preferences that are drifted;
+7. reads preferences again and fails if any required value is still non-compliant;
+8. performs no mutation when the client is already compliant.
 
 `test-qbittorrent-policy.ps1` is read-only and reports one PASS/FAIL line for each required preference.
 
 ## Required negative test
 
-After obtaining a test credential and confirming the client is compliant, deliberately change qBittorrent's network interface away from `tun0` in the Web UI. Then run:
+After confirming the client is compliant, deliberately change qBittorrent's network interface away from `tun0` in the Web UI. Then run:
 
 ```powershell
-.\scripts\test-qbittorrent-policy.ps1 -Credential $QbitCredential
+.\scripts\test-qbittorrent-policy.ps1
 ```
 
 The test must exit non-zero and report `current_network_interface` as FAIL. Restore policy with:
 
 ```powershell
-.\scripts\harden-qbittorrent.ps1 -Credential $QbitCredential
-.\scripts\test-qbittorrent-policy.ps1 -Credential $QbitCredential
+.\scripts\harden-qbittorrent.ps1
+.\scripts\test-qbittorrent-policy.ps1
 ```
 
-The second command must then pass.
+The second command must pass.
 
 ## Security note
 

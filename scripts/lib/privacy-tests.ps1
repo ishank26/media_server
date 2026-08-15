@@ -1,0 +1,258 @@
+Set-StrictMode -Version Latest
+$ErrorActionPreference = "Stop"
+
+$Script:PrivacyProbeImage = "curlimages/curl:8.12.1"
+
+function Invoke-DockerCaptured {
+  param([Parameter(Mandatory = $true)][string[]]$Arguments)
+
+  $Docker = Get-DockerCommand
+  $Output = @(& $Docker @Arguments 2>&1)
+  $ExitCode = $LASTEXITCODE
+  return [pscustomobject]@{
+    ExitCode = $ExitCode
+    Output = ($Output -join "`n").Trim()
+  }
+}
+
+function New-PrivacyTestResult {
+  param(
+    [Parameter(Mandatory = $true)][string]$Name,
+    [Parameter(Mandatory = $true)][bool]$Passed,
+    [string]$Detail = ""
+  )
+
+  return [pscustomobject]@{
+    name = $Name
+    passed = $Passed
+    detail = $Detail
+  }
+}
+
+function Ensure-PrivacyProbeImage {
+  $Inspect = Invoke-DockerCaptured -Arguments @("image", "inspect", $Script:PrivacyProbeImage)
+  if ($Inspect.ExitCode -eq 0) {
+    return
+  }
+
+  $Pull = Invoke-DockerCaptured -Arguments @("pull", $Script:PrivacyProbeImage)
+  if ($Pull.ExitCode -ne 0) {
+    throw "Could not pre-pull privacy probe image '$Script:PrivacyProbeImage'."
+  }
+}
+
+function Get-GluetunSecretRoot {
+  return Join-Path (Get-MediaServerSecretsRoot) "gluetun"
+}
+
+function Invoke-NamespaceCurl {
+  param(
+    [Parameter(Mandatory = $true)][string[]]$CurlArguments,
+    [switch]$UsePrivacyAuth
+  )
+
+  $DockerArgs = @("run", "--rm", "--network", "container:gluetun")
+  if ($UsePrivacyAuth) {
+    $SecretRoot = Get-GluetunSecretRoot
+    $CurlConfig = Join-Path $SecretRoot "privacy-test-curl.conf"
+    if (-not (Test-Path -LiteralPath $CurlConfig -PathType Leaf)) {
+      throw "Privacy-test curl credential file not found. Run scripts/setup-gluetun-control-auth.ps1."
+    }
+
+    $Mount = "type=bind,source=$SecretRoot,target=/run/media-server-secrets/gluetun,readonly"
+    $DockerArgs += @("--mount", $Mount)
+  }
+
+  $DockerArgs += $Script:PrivacyProbeImage
+  if ($UsePrivacyAuth) {
+    $DockerArgs += @("--config", "/run/media-server-secrets/gluetun/privacy-test-curl.conf")
+  }
+  $DockerArgs += $CurlArguments
+
+  return Invoke-DockerCaptured -Arguments $DockerArgs
+}
+
+function Test-ContainerRunning {
+  param([Parameter(Mandatory = $true)][string]$ContainerName)
+
+  $Result = Invoke-DockerCaptured -Arguments @("inspect", "-f", "{{.State.Running}}", $ContainerName)
+  return ($Result.ExitCode -eq 0 -and $Result.Output.Trim() -eq "true")
+}
+
+function Get-ContainerHealth {
+  param([Parameter(Mandatory = $true)][string]$ContainerName)
+
+  $Result = Invoke-DockerCaptured -Arguments @("inspect", "-f", "{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}", $ContainerName)
+  if ($Result.ExitCode -ne 0) {
+    return $null
+  }
+  return $Result.Output.Trim()
+}
+
+function Wait-GluetunHealth {
+  param(
+    [string]$Expected = "healthy",
+    [int]$TimeoutSec = 90
+  )
+
+  $Deadline = (Get-Date).AddSeconds($TimeoutSec)
+  do {
+    if ((Get-ContainerHealth -ContainerName "gluetun") -eq $Expected) {
+      return $true
+    }
+    Start-Sleep -Seconds 2
+  } while ((Get-Date) -lt $Deadline)
+
+  return $false
+}
+
+function Get-ContainerNetworkNamespace {
+  param([Parameter(Mandatory = $true)][string]$ContainerName)
+
+  $Result = Invoke-DockerCaptured -Arguments @("exec", $ContainerName, "readlink", "/proc/1/ns/net")
+  if ($Result.ExitCode -ne 0) {
+    return $null
+  }
+  return $Result.Output.Trim()
+}
+
+function Test-TunnelInterfacePresent {
+  param([string]$InterfaceName = "tun0")
+
+  $Result = Invoke-DockerCaptured -Arguments @("exec", "gluetun", "sh", "-c", "test -d /sys/class/net/$InterfaceName")
+  return ($Result.ExitCode -eq 0)
+}
+
+function Test-IPv6DisabledRuntime {
+  $Sysctl = Invoke-DockerCaptured -Arguments @(
+    "exec", "gluetun", "sh", "-c",
+    'test "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6)" = "1" && test "$(cat /proc/sys/net/ipv6/conf/default/disable_ipv6)" = "1"'
+  )
+  if ($Sysctl.ExitCode -ne 0) {
+    return $false
+  }
+
+  $Ipv6Probe = Invoke-NamespaceCurl -CurlArguments @("-6", "-fsS", "--connect-timeout", "3", "--max-time", "6", "https://api64.ipify.org")
+  return ($Ipv6Probe.ExitCode -ne 0)
+}
+
+function Get-ComposeConfigText {
+  $Docker = Get-DockerCommand
+  Push-Location $Script:RepoRoot
+  try {
+    $Output = @(& $Docker compose config 2>&1)
+    if ($LASTEXITCODE -ne 0) {
+      throw "docker compose config failed."
+    }
+    return ($Output -join "`n")
+  }
+  finally {
+    Pop-Location
+  }
+}
+
+function Test-EncryptedDnsPolicy {
+  param([Parameter(Mandatory = $true)][string]$ComposeText)
+
+  $HasDot = $ComposeText -match '(?im)DNS_UPSTREAM_RESOLVER_TYPE(?:\s*[:=]\s*)["'']?dot["'']?'
+  $HasNoIpv6 = $ComposeText -match '(?im)DNS_UPSTREAM_IPV6(?:\s*[:=]\s*)["'']?off["'']?'
+  return ($HasDot -and $HasNoIpv6)
+}
+
+function Test-NoLanEgressException {
+  param([Parameter(Mandatory = $true)][string]$ComposeText)
+  return ($ComposeText -notmatch 'FIREWALL_OUTBOUND_SUBNETS')
+}
+
+function Test-IpLiteral {
+  param([string]$Value)
+  if ([string]::IsNullOrWhiteSpace($Value)) {
+    return $false
+  }
+  $Address = $null
+  return [System.Net.IPAddress]::TryParse($Value.Trim(), [ref]$Address)
+}
+
+function Get-VpnPublicIp {
+  $Result = Invoke-NamespaceCurl -CurlArguments @("-fsS", "--connect-timeout", "5", "--max-time", "10", "https://api.ipify.org")
+  if ($Result.ExitCode -ne 0 -or -not (Test-IpLiteral -Value $Result.Output)) {
+    return $null
+  }
+  return $Result.Output.Trim()
+}
+
+function Get-HostPublicIp {
+  try {
+    $Response = Invoke-WebRequest -UseBasicParsing -Uri "https://api.ipify.org" -TimeoutSec 10
+    $Value = $Response.Content.Trim()
+    if (Test-IpLiteral -Value $Value) {
+      return $Value
+    }
+  }
+  catch {
+  }
+  return $null
+}
+
+function Get-GluetunVpnStatus {
+  $Result = Invoke-NamespaceCurl -UsePrivacyAuth -CurlArguments @("-fsS", "--connect-timeout", "3", "--max-time", "8", "http://127.0.0.1:8000/v1/vpn/status")
+  if ($Result.ExitCode -ne 0) {
+    throw "Authenticated Gluetun VPN status request failed."
+  }
+  $Json = $Result.Output | ConvertFrom-Json
+  return [string]$Json.status
+}
+
+function Set-GluetunVpnStatus {
+  param([Parameter(Mandatory = $true)][ValidateSet("running", "stopped")][string]$Status)
+
+  $Body = "{`"status`":`"$Status`"}"
+  $Result = Invoke-NamespaceCurl -UsePrivacyAuth -CurlArguments @(
+    "-fsS", "--connect-timeout", "3", "--max-time", "10",
+    "-X", "PUT", "-H", "Content-Type: application/json", "--data", $Body,
+    "http://127.0.0.1:8000/v1/vpn/status"
+  )
+  if ($Result.ExitCode -ne 0) {
+    throw "Authenticated Gluetun VPN status update to '$Status' failed."
+  }
+}
+
+function Wait-GluetunVpnStatus {
+  param(
+    [Parameter(Mandatory = $true)][ValidateSet("running", "stopped")][string]$Expected,
+    [int]$TimeoutSec = 60
+  )
+
+  $Deadline = (Get-Date).AddSeconds($TimeoutSec)
+  do {
+    try {
+      if ((Get-GluetunVpnStatus) -eq $Expected) {
+        return $true
+      }
+    }
+    catch {
+    }
+    Start-Sleep -Seconds 2
+  } while ((Get-Date) -lt $Deadline)
+  return $false
+}
+
+function Test-ExternalTcpConnectivity {
+  $Result = Invoke-NamespaceCurl -CurlArguments @("-fsS", "--connect-timeout", "3", "--max-time", "8", "https://example.com/")
+  return ($Result.ExitCode -eq 0)
+}
+
+function Test-DnsProbeToolAvailable {
+  $Result = Invoke-DockerCaptured -Arguments @("exec", "gluetun", "sh", "-c", "command -v nslookup >/dev/null 2>&1")
+  return ($Result.ExitCode -eq 0)
+}
+
+function Test-NamespaceDnsConnectivity {
+  $Result = Invoke-DockerCaptured -Arguments @("exec", "gluetun", "nslookup", "example.com")
+  return ($Result.ExitCode -eq 0)
+}
+
+function Test-DirectPublicDnsConnectivity {
+  $Result = Invoke-DockerCaptured -Arguments @("exec", "gluetun", "nslookup", "example.com", "1.1.1.1")
+  return ($Result.ExitCode -eq 0)
+}

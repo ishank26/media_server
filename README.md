@@ -50,17 +50,19 @@ git clone https://github.com/ishank26/media_server.git
 cd media_server
 ```
 
-### 2. Create local folders
+### 2. Create local folders and secret storage
 
 ```powershell
 .\scripts\create-folders.ps1
 ```
 
-This creates folders under:
+This creates the normal config/data directories plus an ACL-protected local secret root under the configured media-server root, normally:
 
 ```text
-C:\MediaServer
+C:\MediaServer\secrets
 ```
+
+See [docs/secrets.md](docs/secrets.md).
 
 ### 3. Import your WireGuard config
 
@@ -112,27 +114,28 @@ Do not add `FIREWALL_OUTBOUND_SUBNETS` to Gluetun as a convenience fix. The qBit
 .\scripts\start.ps1
 ```
 
-Or directly:
+Or directly while doing low-level troubleshooting:
 
 ```powershell
 docker compose up -d
 ```
 
-### 5. Check logs
+### 5. Establish the qBittorrent credential
+
+Inspect qBittorrent's first-start log only long enough to obtain/change its temporary Web UI password, then save the final credential in DPAPI-protected local storage:
 
 ```powershell
-.\scripts\logs.ps1 gluetun
+.\scripts\save-qbittorrent-credential.ps1
 ```
 
-Look for a successful VPN connection and healthy status.
-
-Then check qBittorrent:
+The policy scripts can then authenticate without putting the password in `.env` or command-line text:
 
 ```powershell
-.\scripts\logs.ps1 qbittorrent
+.\scripts\harden-qbittorrent.ps1
+.\scripts\test-qbittorrent-policy.ps1
 ```
 
-LinuxServer's qBittorrent image usually prints a temporary Web UI password in the logs the first time it starts.
+See [docs/qbittorrent-security-policy.md](docs/qbittorrent-security-policy.md).
 
 ## App URLs
 
@@ -163,35 +166,15 @@ Use these paths inside the apps:
 
 In qBittorrent Web UI:
 
-1. Change the default password immediately.
-2. Set incomplete downloads:
-
-```text
-/data/downloads/incomplete
-```
-
-3. Set completed downloads:
-
-```text
-/data/downloads/complete
-```
-
-4. Keep active downloads low while using the laptop:
-
-```text
-Maximum active downloads: 1 or 2
-Maximum active uploads: 1 or 2
-```
+1. Change the temporary/default password immediately.
+2. Set incomplete downloads to `/data/downloads/incomplete`.
+3. Set completed downloads to `/data/downloads/complete`.
+4. Run `scripts/harden-qbittorrent.ps1` rather than relying on manual security settings.
 
 ## Configure Radarr
 
 1. Open Radarr: http://localhost:7878
-2. Add root folder:
-
-```text
-/data/media/movies
-```
-
+2. Add root folder `/data/media/movies`.
 3. Add qBittorrent as download client:
 
 ```text
@@ -203,12 +186,7 @@ Category: movies
 ## Configure Sonarr
 
 1. Open Sonarr: http://localhost:8989
-2. Add root folder:
-
-```text
-/data/media/tv
-```
-
+2. Add root folder `/data/media/tv`.
 3. Add qBittorrent as download client:
 
 ```text
@@ -219,89 +197,76 @@ Category: tv
 
 ## Configure Prowlarr
 
-1. Open Prowlarr: http://localhost:9696
-2. Add your allowed/legal indexers.
-3. Connect Prowlarr to Radarr:
+Connect Prowlarr to the Arr services over Docker service names:
 
 ```text
 Radarr URL: http://radarr:7878
-```
-
-4. Connect Prowlarr to Sonarr:
-
-```text
 Sonarr URL: http://sonarr:8989
 ```
 
 ## Configure Jellyfin
 
-1. Open Jellyfin: http://localhost:8096
-2. Add movie library:
+Add movie and TV libraries from:
 
 ```text
 /data/media/movies
-```
-
-3. Add TV library:
-
-```text
 /data/media/tv
 ```
 
 ## Verify qBittorrent is behind the VPN
 
-Run:
+Run the current route check:
 
 ```powershell
 .\scripts\check-vpn.ps1
 ```
 
-The current compatibility check compares the public IP from the Gluetun network path against the normal Windows laptop public IP. The security hardening backlog adds stronger policy and kill-switch verification.
+Also enforce and test qBittorrent's own VPN-interface/security policy:
 
-Full guide: [docs/vpn-verification.md](docs/vpn-verification.md)
+```powershell
+.\scripts\harden-qbittorrent.ps1
+.\scripts\test-qbittorrent-policy.ps1
+```
+
+Full network guide: [docs/vpn-verification.md](docs/vpn-verification.md).
 
 ## Port forwarding
 
-Port forwarding is off by default because it is not required for the privacy boundary. Enable it only for a VPN plan that explicitly supports forwarded ports.
+Port forwarding is off by default because it is not required for the privacy boundary. Enable it only for a VPN plan that explicitly supports forwarded ports and only through the authenticated synchronization path once that optional feature is validated.
 
-Notes: [docs/port-forward-sync.md](docs/port-forward-sync.md)
+Notes: [docs/port-forward-sync.md](docs/port-forward-sync.md).
 
 ## Private scaling plan
 
 The default setup binds app web UIs to localhost for private use. For storage growth, LAN-only Jellyfin access, remote private access, and when to move to a dedicated host, see [docs/private-scaling-plan.md](docs/private-scaling-plan.md).
 
-## Stop the stack
-
-```powershell
-.\scripts\stop.ps1
-```
-
 ## Useful commands
 
 ```powershell
-# Start
+# Start/stop
 .\scripts\start.ps1
-
-# Stop
 .\scripts\stop.ps1
 
-# View all logs
+# Logs
 .\scripts\logs.ps1
-
-# View one service's logs
 .\scripts\logs.ps1 gluetun
 .\scripts\logs.ps1 qbittorrent
+
+# qBittorrent credential and policy
+.\scripts\save-qbittorrent-credential.ps1
+.\scripts\harden-qbittorrent.ps1
+.\scripts\test-qbittorrent-policy.ps1
 
 # Verify VPN route
 .\scripts\check-vpn.ps1
 
-# Back up app config
+# Create a sanitized configuration backup
 .\scripts\backup-config.ps1
 
-# Restore app config
+# Restore sanitized config
 .\scripts\restore-config.ps1 "C:\MediaServer\backups\media-server-config-YYYYMMDD-HHMMSS.zip"
 
-# Pull images only as part of a reviewed/tested update
+# Pull images only as part of a reviewed/privacy-tested update
 # docker compose pull
 ```
 
@@ -313,27 +278,22 @@ Current testing path:
 C:\MediaServer\data
 ```
 
-Long-term recommendation:
-
-```text
-External 4 TB+ drive
-E:\MediaServer\data
-```
-
-When you add an external drive, update `.env`:
+For an external drive, update `.env`, for example:
 
 ```env
 MEDIA_SERVER_ROOT=E:/MediaServer
 ```
 
-Full guide: [docs/external-drive-migration.md](docs/external-drive-migration.md)
+Full guide: [docs/external-drive-migration.md](docs/external-drive-migration.md).
 
 ## Backup and restore
 
-Use this before moving drives, reinstalling Docker Desktop, or migrating to a mini PC:
+Normal backups are deliberately sanitized. They exclude WireGuard private material, Gluetun control credentials, qBittorrent credential material, and the external `secrets` directory:
 
 ```powershell
 .\scripts\backup-config.ps1
 ```
 
-Full guide: [docs/backup-restore.md](docs/backup-restore.md)
+A plaintext `-IncludeSecrets` backup is refused. Secret-bearing disaster-recovery copies must use a separately verified encrypted/protected destination.
+
+Full guide: [docs/backup-restore.md](docs/backup-restore.md).
