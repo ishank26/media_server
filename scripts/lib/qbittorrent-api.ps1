@@ -39,6 +39,7 @@ function Connect-QbittorrentWebApi {
       WebSession = $Session
       Headers = @{ Referer = "$NormalizedBaseUri/" }
       TimeoutSec = 15
+      UseBasicParsing = $true
     }
     $Response = Invoke-WebRequest @Request
   }
@@ -90,6 +91,7 @@ function Set-QbittorrentPreferences {
     WebSession = $Session
     Headers = @{ Referer = "$NormalizedBaseUri/" }
     TimeoutSec = 15
+    UseBasicParsing = $true
   }
   Invoke-WebRequest @Request | Out-Null
 }
