@@ -1,22 +1,88 @@
+[CmdletBinding()]
+param(
+  [switch]$IncludeSecrets,
+  [string]$DestinationDirectory
+)
+
 $ErrorActionPreference = "Stop"
 
 . "$PSScriptRoot\common.ps1"
 
+if ($IncludeSecrets) {
+  throw "Refusing to create a secret-inclusive plaintext ZIP. This repository does not provide an unencrypted -IncludeSecrets backup mode. Back up the external secrets directory only to a separately verified encrypted destination."
+}
+
 $Root = Get-MediaServerRoot
 $ConfigPath = Join-Path $Root "config"
-$BackupPath = Join-Path $Root "backups"
+$BackupPath = if ($DestinationDirectory) { $DestinationDirectory } else { Join-Path $Root "backups" }
 
-if (!(Test-Path $ConfigPath)) {
-  throw "Config folder not found at $ConfigPath. Run scripts/create-folders.ps1 first or update this script for your custom path."
+if (!(Test-Path -LiteralPath $ConfigPath -PathType Container)) {
+  throw "Config folder not found at $ConfigPath. Run scripts/create-folders.ps1 first or update MEDIA_SERVER_ROOT."
 }
 
 New-Item -ItemType Directory -Force -Path $BackupPath | Out-Null
 
-$Timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
-$ZipPath = Join-Path $BackupPath "media-server-config-$Timestamp.zip"
+$TempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("media-server-backup-" + [guid]::NewGuid().ToString("N"))
+$StagedConfig = Join-Path $TempRoot "config"
+New-Item -ItemType Directory -Force -Path $StagedConfig | Out-Null
 
-Compress-Archive -Path "$ConfigPath\*" -DestinationPath $ZipPath -Force
+try {
+  Get-ChildItem -LiteralPath $ConfigPath -Force | ForEach-Object {
+    Copy-Item -LiteralPath $_.FullName -Destination $StagedConfig -Recurse -Force
+  }
 
-Write-Host "Created backup: $ZipPath"
-Write-Host "Keep this file somewhere safe. It may contain app settings and sensitive local configuration."
-Write-Host "Reminder: back up your repo .env separately in a safe place because it contains VPN settings."
+  $SecretPaths = @(
+    (Join-Path $StagedConfig "gluetun\wireguard\wg0.conf"),
+    (Join-Path $StagedConfig "gluetun\auth")
+  )
+  foreach ($SecretPath in $SecretPaths) {
+    if (Test-Path -LiteralPath $SecretPath) {
+      Remove-Item -LiteralPath $SecretPath -Recurse -Force
+    }
+  }
+
+  Get-ChildItem -LiteralPath $StagedConfig -Recurse -File -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -match '^(credential\.xml|privacy-test-api-key|port-sync-api-key)$' } |
+    Remove-Item -Force
+
+  $QbitConfig = Join-Path $StagedConfig "qbittorrent\qBittorrent.conf"
+  if (Test-Path -LiteralPath $QbitConfig -PathType Leaf) {
+    $Sanitized = Get-Content -LiteralPath $QbitConfig | Where-Object {
+      $_ -notmatch '^\s*WebUI\\(Password|APIKey)'
+    }
+    Set-Content -LiteralPath $QbitConfig -Value $Sanitized
+  }
+
+  $TextExtensions = @(".conf", ".ini", ".toml", ".txt", ".xml", ".json", ".yaml", ".yml")
+  $ForbiddenPatterns = @(
+    '^\s*PrivateKey\s*=',
+    '^\s*apikey\s*=',
+    '^\s*WebUI\\Password',
+    '^\s*WebUI\\APIKey'
+  )
+
+  foreach ($File in Get-ChildItem -LiteralPath $StagedConfig -Recurse -File) {
+    if ($TextExtensions -notcontains $File.Extension.ToLowerInvariant()) {
+      continue
+    }
+
+    foreach ($Pattern in $ForbiddenPatterns) {
+      if (Select-String -LiteralPath $File.FullName -Pattern $Pattern -Quiet -ErrorAction SilentlyContinue) {
+        throw "Backup safety check found secret-bearing content in staged file '$($File.FullName)'. No archive was created."
+      }
+    }
+  }
+
+  $Timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
+  $ZipPath = Join-Path $BackupPath "media-server-config-$Timestamp.zip"
+  Compress-Archive -Path "$StagedConfig\*" -DestinationPath $ZipPath -Force
+
+  Write-Host "Created sanitized config backup: $ZipPath"
+  Write-Host "Excluded WireGuard private material, Gluetun control credentials, and qBittorrent WebUI/API credential material."
+  Write-Host "External secrets under $(Get-MediaServerSecretsRoot) are never included by this command."
+}
+finally {
+  if (Test-Path -LiteralPath $TempRoot) {
+    Remove-Item -LiteralPath $TempRoot -Recurse -Force -ErrorAction SilentlyContinue
+  }
+}

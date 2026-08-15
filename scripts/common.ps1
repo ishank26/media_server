@@ -43,6 +43,10 @@ function Get-MediaServerRoot {
   return ConvertTo-WindowsPath $Values["MEDIA_SERVER_ROOT"]
 }
 
+function Get-MediaServerSecretsRoot {
+  return Join-Path (Get-MediaServerRoot) "secrets"
+}
+
 function Get-DockerCommand {
   $DefaultDockerDir = "C:\Program Files\Docker\Docker\resources\bin"
   if (Test-Path -LiteralPath $DefaultDockerDir) {

@@ -1,27 +1,20 @@
 # Backup and Restore
 
-Back up app configuration separately from the media library.
+Back up application configuration separately from the media library and from secret-bearing VPN/control credentials.
 
-## What to back up
+## Storage classes
 
-The important app settings live here:
+The media-server root uses three different classes of data:
 
 ```text
-C:\MediaServer\config
+C:\MediaServer\config\    # application configuration
+C:\MediaServer\secrets\   # credentials and API keys; never in normal ZIP backups
+C:\MediaServer\data\      # downloads and media; not handled by this config backup
 ```
 
-This includes settings for:
+The full WireGuard profile at `config\gluetun\wireguard\wg0.conf` is treated as secret-bearing because it contains the private key even though it lives under `config` for Gluetun compatibility.
 
-- Gluetun
-- qBittorrent
-- Jellyfin
-- Radarr
-- Sonarr
-- Prowlarr
-
-Your `.env` file is also important, but it contains sensitive values. Store it somewhere safe and do not commit it to GitHub.
-
-## Create a backup
+## Create a normal backup
 
 Run:
 
@@ -29,7 +22,7 @@ Run:
 .\scripts\backup-config.ps1
 ```
 
-The script creates a zip file under:
+The script stages a copy of `config`, removes known secret-bearing files, scans supported text configuration formats for private-key/API/WebUI credential material, and creates a sanitized ZIP under:
 
 ```text
 C:\MediaServer\backups
@@ -38,10 +31,29 @@ C:\MediaServer\backups
 Example:
 
 ```text
-C:\MediaServer\backups\media-server-config-20260705-190000.zip
+C:\MediaServer\backups\media-server-config-20260815-190000.zip
 ```
 
-## Restore from a backup
+A normal archive must not contain:
+
+- `wg0.conf` or a WireGuard `PrivateKey` value;
+- Gluetun control-server authentication files/API keys;
+- the DPAPI qBittorrent credential file;
+- qBittorrent WebUI/API password material detected by the backup safety checks.
+
+If the safety scan finds secret-bearing content that the script cannot safely exclude, the backup fails instead of creating an archive.
+
+## Secret-inclusive backups
+
+`-IncludeSecrets` deliberately refuses to create a plaintext ZIP:
+
+```powershell
+.\scripts\backup-config.ps1 -IncludeSecrets
+```
+
+This must fail. If disaster-recovery policy requires retaining `C:\MediaServer\secrets` or the WireGuard profile, copy them only into a separately verified encrypted/protected destination using your organization's approved mechanism. Do not add an unencrypted exception to this script.
+
+## Restore from a sanitized backup
 
 Run:
 
@@ -51,16 +63,18 @@ Run:
 
 The restore script:
 
-1. Stops the Docker stack.
-2. Moves the existing config folder to a timestamped safety folder.
-3. Extracts the backup into `C:\MediaServer\config`.
-4. Leaves the stack stopped so you can review before starting.
+1. stops the Docker stack;
+2. moves the existing config folder to a timestamped safety folder;
+3. extracts the sanitized backup into `C:\MediaServer\config`;
+4. leaves the stack stopped for review.
 
-Start again with:
+A sanitized restore intentionally does **not** restore VPN/private-control credentials. Before normal startup:
 
-```powershell
-.\scripts\start.ps1
-```
+1. re-import or regenerate a dedicated WireGuard profile with `scripts/import-wireguard-config.ps1`;
+2. recreate the qBittorrent protected credential with `scripts/save-qbittorrent-credential.ps1` when needed;
+3. recreate any Gluetun least-privilege control API credentials used by privacy verification or optional port synchronization.
+
+Then start through the repository's normal startup path.
 
 ## Restore safety folder
 
@@ -70,43 +84,22 @@ If config already exists, the restore script moves it to a folder like:
 C:\MediaServer\config-before-restore-YYYYMMDD-HHMMSS
 ```
 
-Keep that folder until you confirm the restored apps work.
+Keep that folder only until the restored applications are verified. It can itself contain secret-bearing historical configuration, so protect and remove it appropriately rather than treating it as an ordinary backup.
 
-## Back up `.env`
+## `.env`
 
-Because `.env` contains VPN secrets, do not put it in GitHub.
-
-Recommended options:
-
-- Password manager secure note
-- Encrypted cloud storage
-- Offline USB backup
-
-At minimum, save these values securely:
-
-```env
-MEDIA_SERVER_ROOT=...
-LAN_SUBNET=...
-WIREGUARD_PRIVATE_KEY=...
-```
+The preferred full WireGuard import keeps the VPN private key out of `.env`. Treat `.env` as local configuration and keep it out of Git. If a legacy/provider configuration puts a secret in `.env`, store any recovery copy only in protected storage.
 
 ## How often to back up
 
-Back up config after:
+Create a sanitized config backup after meaningful application configuration changes and before storage/host migrations or major upgrades. The backup does not replace a separate media-library backup strategy.
 
-- First successful setup
-- Adding indexers
-- Connecting Radarr/Sonarr/Prowlarr
-- Major Jellyfin library changes
-- Before moving to an external drive
-- Before moving to a mini PC
+## Validation
 
-## Media backup note
+For a release/security change, expand a newly created archive into a temporary directory and confirm known secret filenames and values are absent. Also run the required negative test:
 
-This guide backs up app configuration only. It does not back up your media library under:
-
-```text
-C:\MediaServer\data
+```powershell
+.\scripts\backup-config.ps1 -IncludeSecrets
 ```
 
-For long-term protection, use a second drive or another backup strategy for the media library.
+The command must refuse the plaintext secret-inclusive archive.
