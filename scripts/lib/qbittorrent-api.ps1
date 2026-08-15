@@ -8,9 +8,8 @@ function Assert-QbittorrentRuntimeReady {
   )
 
   $Docker = Get-DockerCommand
-
-  $Running = (& $Docker inspect -f '{{.State.Running}}' $ContainerName 2>$null | Select-Object -First 1).Trim()
-  if ($LASTEXITCODE -ne 0 -or $Running -ne "true") {
+  $InspectOutput = & $Docker inspect -f '{{.State.Running}}' $ContainerName 2>$null
+  if ($LASTEXITCODE -ne 0 -or -not $InspectOutput -or $InspectOutput[0].Trim() -ne "true") {
     throw "qBittorrent container '$ContainerName' is not running."
   }
 
@@ -27,18 +26,21 @@ function Connect-QbittorrentWebApi {
     [string]$BaseUri = "http://127.0.0.1:8080"
   )
 
+  $NormalizedBaseUri = $BaseUri.TrimEnd('/')
   $Session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
   $PlainPassword = $Credential.GetNetworkCredential().Password
 
   try {
-    $Response = Invoke-WebRequest \
-      -Uri "$($BaseUri.TrimEnd('/'))/api/v2/auth/login" \
-      -Method Post \
-      -Body @{ username = $Credential.UserName; password = $PlainPassword } \
-      -ContentType "application/x-www-form-urlencoded" \
-      -WebSession $Session \
-      -Headers @{ Referer = "$($BaseUri.TrimEnd('/'))/" } \
-      -TimeoutSec 15
+    $Request = @{
+      Uri = "$NormalizedBaseUri/api/v2/auth/login"
+      Method = "Post"
+      Body = @{ username = $Credential.UserName; password = $PlainPassword }
+      ContentType = "application/x-www-form-urlencoded"
+      WebSession = $Session
+      Headers = @{ Referer = "$NormalizedBaseUri/" }
+      TimeoutSec = 15
+    }
+    $Response = Invoke-WebRequest @Request
   }
   finally {
     $PlainPassword = $null
@@ -58,12 +60,15 @@ function Get-QbittorrentPreferences {
     [string]$BaseUri = "http://127.0.0.1:8080"
   )
 
-  return Invoke-RestMethod \
-    -Uri "$($BaseUri.TrimEnd('/'))/api/v2/app/preferences" \
-    -Method Get \
-    -WebSession $Session \
-    -Headers @{ Referer = "$($BaseUri.TrimEnd('/'))/" } \
-    -TimeoutSec 15
+  $NormalizedBaseUri = $BaseUri.TrimEnd('/')
+  $Request = @{
+    Uri = "$NormalizedBaseUri/api/v2/app/preferences"
+    Method = "Get"
+    WebSession = $Session
+    Headers = @{ Referer = "$NormalizedBaseUri/" }
+    TimeoutSec = 15
+  }
+  return Invoke-RestMethod @Request
 }
 
 function Set-QbittorrentPreferences {
@@ -75,15 +80,18 @@ function Set-QbittorrentPreferences {
     [string]$BaseUri = "http://127.0.0.1:8080"
   )
 
+  $NormalizedBaseUri = $BaseUri.TrimEnd('/')
   $Json = $Preferences | ConvertTo-Json -Compress
-  Invoke-WebRequest \
-    -Uri "$($BaseUri.TrimEnd('/'))/api/v2/app/setPreferences" \
-    -Method Post \
-    -Body @{ json = $Json } \
-    -ContentType "application/x-www-form-urlencoded" \
-    -WebSession $Session \
-    -Headers @{ Referer = "$($BaseUri.TrimEnd('/'))/" } \
-    -TimeoutSec 15 | Out-Null
+  $Request = @{
+    Uri = "$NormalizedBaseUri/api/v2/app/setPreferences"
+    Method = "Post"
+    Body = @{ json = $Json }
+    ContentType = "application/x-www-form-urlencoded"
+    WebSession = $Session
+    Headers = @{ Referer = "$NormalizedBaseUri/" }
+    TimeoutSec = 15
+  }
+  Invoke-WebRequest @Request | Out-Null
 }
 
 function Get-QbittorrentSecurityPolicy {
