@@ -1,0 +1,67 @@
+name: security-static
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - 'sec/**'
+
+permissions:
+  contents: read
+
+jobs:
+  static-security:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Parse every PowerShell script
+        shell: pwsh
+        run: |
+          $failed = $false
+          Get-ChildItem -Path scripts -Recurse -Filter *.ps1 -File | ForEach-Object {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) {
+              Write-Host "::error file=$($_.FullName)::PowerShell parse error(s)"
+              $errors | ForEach-Object { Write-Host $_.Message }
+              $failed = $true
+            }
+          }
+          if ($failed) { exit 1 }
+
+      - name: Validate immutable security-critical image pins
+        shell: pwsh
+        run: ./scripts/test-image-pinning.ps1
+
+      - name: Render Docker Compose configuration
+        shell: bash
+        env:
+          MEDIA_SERVER_ROOT: /tmp/media-server
+        run: |
+          cp .env.example .env
+          docker compose config > /tmp/compose.rendered.yml
+
+      - name: Reject broad Gluetun LAN egress in effective Compose
+        shell: bash
+        run: |
+          if grep -q 'FIREWALL_OUTBOUND_SUBNETS' /tmp/compose.rendered.yml; then
+            echo 'Broad Gluetun LAN egress exception is forbidden.' >&2
+            exit 1
+          fi
+
+      - name: Confirm qBittorrent shares Gluetun network namespace
+        shell: bash
+        run: |
+          grep -Eq 'network_mode: service:gluetun' /tmp/compose.rendered.yml
+
+      - name: Confirm Gluetun control port is not host-published
+        shell: bash
+        run: |
+          if grep -Eq 'published: "?8000"?|target: 8000' /tmp/compose.rendered.yml; then
+            echo 'Gluetun control port 8000 must remain internal-only.' >&2
+            exit 1
+          fi
