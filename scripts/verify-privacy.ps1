@@ -120,17 +120,48 @@ try {
       throw "Gluetun control API reports VPN status '$InitialStatus' before the kill-switch test."
     }
 
+    if (-not (Test-DnsProbeToolAvailable)) {
+      throw "nslookup is unavailable in the Gluetun container; DNS kill-switch behavior cannot be proven without a working probe."
+    }
+
+    if (-not (Test-NamespaceDnsConnectivity)) {
+      throw "Namespace DNS resolution does not work while the VPN is healthy; refusing to treat an outage-time DNS failure as kill-switch proof."
+    }
+
+    $DirectPublicDnsReachableWhileHealthy = Test-DirectPublicDnsConnectivity
+
     Set-GluetunVpnStatus -Status "stopped"
     $VpnWasStopped = $true
     if (-not (Wait-GluetunVpnStatus -Expected "stopped" -TimeoutSec 45)) {
       throw "VPN did not reach stopped state within the test timeout."
     }
 
-    $TcpStillWorks = Test-ExternalTcpConnectivity
-    Set-PrivacyResult "KILLSWITCH_BLOCKS_TCP" (-not $TcpStillWorks) $(if ($TcpStillWorks) { "public HTTPS remained reachable with VPN stopped" } else { "public HTTPS was blocked while Gluetun remained alive" })
+    if (-not (Test-ContainerRunning -ContainerName "gluetun")) {
+      throw "Gluetun container stopped during the VPN-only kill-switch test; this does not prove the required in-container firewall behavior."
+    }
 
-    $DnsStillWorks = Test-DirectPublicDnsConnectivity
-    Set-PrivacyResult "KILLSWITCH_BLOCKS_DNS" (-not $DnsStillWorks) $(if ($DnsStillWorks) { "direct public DNS remained reachable with VPN stopped" } else { "direct public DNS was blocked while VPN was stopped" })
+    $TcpStillWorks = Test-ExternalTcpConnectivity
+    Set-PrivacyResult "KILLSWITCH_BLOCKS_TCP" (-not $TcpStillWorks) $(if ($TcpStillWorks) { "public HTTPS remained reachable with VPN stopped" } else { "public HTTPS was blocked while the Gluetun container remained alive" })
+
+    $NamespaceDnsStillWorks = Test-NamespaceDnsConnectivity
+    $DirectPublicDnsStillWorks = $false
+    if ($DirectPublicDnsReachableWhileHealthy) {
+      $DirectPublicDnsStillWorks = Test-DirectPublicDnsConnectivity
+    }
+
+    $DnsBlocked = (-not $NamespaceDnsStillWorks) -and ((-not $DirectPublicDnsReachableWhileHealthy) -or (-not $DirectPublicDnsStillWorks))
+    if ($DnsBlocked) {
+      $DnsDetail = if ($DirectPublicDnsReachableWhileHealthy) {
+        "normal namespace DNS and a direct public-resolver probe were blocked with VPN stopped"
+      }
+      else {
+        "normal namespace DNS was blocked with VPN stopped; direct public-resolver access was already blocked while healthy"
+      }
+      Set-PrivacyResult "KILLSWITCH_BLOCKS_DNS" $true $DnsDetail
+    }
+    else {
+      Set-PrivacyResult "KILLSWITCH_BLOCKS_DNS" $false "DNS resolution remained usable with VPN stopped"
+    }
   }
   catch {
     if (-not $Results.Contains("KILLSWITCH_BLOCKS_TCP")) {
