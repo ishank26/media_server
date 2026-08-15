@@ -1,0 +1,43 @@
+[CmdletBinding()]
+param(
+  [Parameter(Mandatory = $true)]
+  [PSCredential]$Credential,
+  [string]$BaseUri = "http://127.0.0.1:8080",
+  [string]$InterfaceName = "tun0"
+)
+
+$ErrorActionPreference = "Stop"
+
+. "$PSScriptRoot\common.ps1"
+. "$PSScriptRoot\lib\qbittorrent-api.ps1"
+
+try {
+  Assert-QbittorrentRuntimeReady -InterfaceName $InterfaceName
+  $Session = Connect-QbittorrentWebApi -Credential $Credential -BaseUri $BaseUri
+  $Policy = Get-QbittorrentSecurityPolicy -InterfaceName $InterfaceName
+  $Preferences = Get-QbittorrentPreferences -Session $Session -BaseUri $BaseUri
+  Assert-QbittorrentPolicySupported -Preferences $Preferences -Policy $Policy
+
+  $Drift = @(Get-QbittorrentPolicyDrift -Preferences $Preferences -Policy $Policy)
+  foreach ($Key in $Policy.Keys) {
+    $Mismatch = @($Drift | Where-Object { $_.Key -eq $Key })
+    if ($Mismatch.Count -eq 0) {
+      Write-Host "[PASS] $Key"
+    }
+    else {
+      Write-Host "[FAIL] $Key"
+    }
+  }
+
+  if ($Drift.Count -gt 0) {
+    Write-Error "qBittorrent security policy drift detected: $($Drift.Key -join ', ')"
+    exit 1
+  }
+
+  Write-Host "ALL QBITTORRENT POLICY CHECKS PASSED"
+  exit 0
+}
+catch {
+  Write-Error "qBittorrent policy test failed: $($_.Exception.Message)"
+  exit 1
+}
