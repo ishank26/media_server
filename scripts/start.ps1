@@ -104,11 +104,38 @@ if ($EnvValues["VPN_SERVICE_PROVIDER"] -eq "custom" -and $EnvValues["WIREGUARD_C
   }
 }
 
-$ControlAuthPath = Join-Path (Get-MediaServerSecretsRoot) "gluetun\control-auth.toml"
-$ControlCurlPath = Join-Path (Get-MediaServerSecretsRoot) "gluetun\privacy-test-curl.conf"
-if (-not (Test-Path -LiteralPath $ControlAuthPath -PathType Leaf) -or -not (Test-Path -LiteralPath $ControlCurlPath -PathType Leaf)) {
-  Write-Host "Creating local least-privilege Gluetun privacy-test control credentials..."
-  & "$PSScriptRoot\setup-gluetun-control-auth.ps1"
+$PortForwardingEnabled = $EnvValues.ContainsKey("VPN_PORT_FORWARDING") -and $EnvValues["VPN_PORT_FORWARDING"].Trim().ToLowerInvariant() -eq "on"
+$PortSyncAuthNeedsReload = $false
+if ($PortForwardingEnabled) {
+  $GluetunSecretRoot = Join-Path (Get-MediaServerSecretsRoot) "gluetun"
+  $PortSyncKeyPath = Join-Path $GluetunSecretRoot "port-sync-api-key"
+  $PortSyncCurlPath = Join-Path $GluetunSecretRoot "port-sync-curl.conf"
+  $ControlAuthPath = Join-Path $GluetunSecretRoot "control-auth.toml"
+
+  $PortSyncAuthNeedsReload = (-not (Test-Path -LiteralPath $PortSyncKeyPath -PathType Leaf)) -or
+    (-not (Test-Path -LiteralPath $PortSyncCurlPath -PathType Leaf)) -or
+    (-not (Test-Path -LiteralPath $ControlAuthPath -PathType Leaf))
+
+  if (-not $PortSyncAuthNeedsReload) {
+    $PortSyncKey = (Get-Content -LiteralPath $PortSyncKeyPath -Raw).Trim()
+    $ControlAuthText = Get-Content -LiteralPath $ControlAuthPath -Raw
+    $ExpectedKeyLine = "apikey = `"$PortSyncKey`""
+    if ($ControlAuthText -notmatch '(?m)^name\s*=\s*"port-sync"\s*$' -or $ControlAuthText -notmatch [regex]::Escape($ExpectedKeyLine)) {
+      $PortSyncAuthNeedsReload = $true
+    }
+    $PortSyncKey = $null
+  }
+
+  Write-Host "Port forwarding is enabled; ensuring a separate least-privilege Gluetun port-sync role exists..."
+  & "$PSScriptRoot\setup-port-sync-auth.ps1"
+}
+else {
+  $ControlAuthPath = Join-Path (Get-MediaServerSecretsRoot) "gluetun\control-auth.toml"
+  $ControlCurlPath = Join-Path (Get-MediaServerSecretsRoot) "gluetun\privacy-test-curl.conf"
+  if (-not (Test-Path -LiteralPath $ControlAuthPath -PathType Leaf) -or -not (Test-Path -LiteralPath $ControlCurlPath -PathType Leaf)) {
+    Write-Host "Creating local least-privilege Gluetun privacy-test control credentials..."
+    & "$PSScriptRoot\setup-gluetun-control-auth.ps1"
+  }
 }
 
 $Docker = Get-DockerCommand
@@ -116,6 +143,14 @@ Write-Host "Validating Docker Compose configuration..."
 & $Docker compose config | Out-Null
 if ($LASTEXITCODE -ne 0) {
   throw "docker compose config failed."
+}
+
+if ($PortForwardingEnabled -and $PortSyncAuthNeedsReload) {
+  Write-Host "Port-sync authorization changed; recreating Gluetun/qBittorrent so Gluetun reloads the control policy..."
+  & $Docker compose up -d --force-recreate gluetun qbittorrent
+  if ($LASTEXITCODE -ne 0) {
+    throw "docker compose failed while recreating Gluetun/qBittorrent for the updated control policy."
+  }
 }
 
 Write-Host "Starting containers..."
@@ -155,12 +190,28 @@ if ($SkipPrivacyVerification) {
   Write-Host ""
   Write-Host "WARNING: UNSAFE DIAGNOSTIC MODE"
   Write-Host "The full privacy/kill-switch suite was NOT run. The stack is not privacy-gated for downloads."
+  if ($PortForwardingEnabled) {
+    Write-Host "Optional port synchronization was NOT started in unsafe diagnostic mode."
+  }
 }
 else {
   Write-Host "Running authoritative privacy/kill-switch verification..."
   $VerifyExit = Invoke-RepositoryPowerShell -ScriptPath (Join-Path $PSScriptRoot "verify-privacy.ps1")
   if ($VerifyExit -ne 0) {
     Fail-PrivacyStart "Authoritative privacy verification failed. Containers were left running for diagnosis."
+  }
+
+  if ($PortForwardingEnabled) {
+    Write-Host "Synchronizing the authenticated Gluetun forwarded port into qBittorrent..."
+    $PortSyncExit = Invoke-RepositoryPowerShell -ScriptPath (Join-Path $PSScriptRoot "sync-qbittorrent-port.ps1")
+    if ($PortSyncExit -ne 0) {
+      Fail-PrivacyStart "Port forwarding is enabled but qBittorrent port synchronization failed. Containers were left running for diagnosis."
+    }
+
+    $PortLoopExit = Invoke-RepositoryPowerShell -ScriptPath (Join-Path $PSScriptRoot "start-port-sync.ps1")
+    if ($PortLoopExit -ne 0) {
+      Fail-PrivacyStart "Port forwarding is enabled but the bounded background reconciliation loop could not start."
+    }
   }
 
   Write-Host ""
