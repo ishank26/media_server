@@ -36,10 +36,9 @@ if ($RotatePortSyncKey -or -not (Test-Path -LiteralPath $PortSyncKeyPath -PathTy
   $PortSyncKey = $null
 }
 
+# This is an in-process PowerShell script; terminating errors propagate under
+# ErrorActionPreference=Stop, so a stale native LASTEXITCODE is not used here.
 & "$PSScriptRoot\setup-gluetun-control-auth.ps1"
-if ($LASTEXITCODE -ne 0) {
-  throw "Failed to rebuild Gluetun control authorization for port synchronization."
-}
 
 Write-Host "Configured a distinct least-privilege Gluetun port-sync credential."
 Write-Host "Restart/recreate Gluetun after rotating control credentials so the auth configuration is reloaded."
