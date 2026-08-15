@@ -43,7 +43,7 @@ The key and curl credential file live under `C:\MediaServer\secrets\gluetun`. Co
 | `VPN_IP_RESOLVES` | A neutral HTTPS service returns a valid public IP from the Gluetun namespace. |
 | `VPN_IP_DIFFERS_FROM_HOST` | VPN public IP differs from the Windows host public IP. Raw addresses are not printed or included in JSON. |
 | `KILLSWITCH_BLOCKS_TCP` | With only VPN operation stopped, public HTTPS fails while Gluetun remains alive. |
-| `KILLSWITCH_BLOCKS_DNS` | With VPN stopped, a direct DNS query to a public resolver fails. |
+| `KILLSWITCH_BLOCKS_DNS` | A DNS probe that is first proven functional while the VPN is healthy stops resolving when the VPN is stopped; a direct public-resolver path is also required to fail during the outage when that path was reachable during healthy preflight. |
 | `VPN_RECOVERY_SUCCEEDS` | VPN returns to running/healthy and public access returns through an IP different from the host. |
 
 ## Run
@@ -69,13 +69,15 @@ Exit code is `0` only when every mandatory check passes. An endpoint outage, mis
 The harness pre-pulls its small curl probe image **before** disrupting the VPN. It then:
 
 1. verifies the authenticated Gluetun control API reports `running`;
-2. issues an authenticated `PUT /v1/vpn/status` with `stopped`;
-3. waits for the stopped state while leaving the Gluetun container/network namespace/firewall alive;
-4. asserts public HTTPS is blocked;
-5. asserts a direct query to `1.1.1.1` is blocked;
-6. restores VPN status in a `finally` path;
-7. waits for running + Docker healthy;
-8. requires external connectivity to return through a public IP different from the host.
+2. verifies `nslookup` exists and ordinary namespace DNS resolution succeeds while the VPN is healthy, so a missing tool or already-broken resolver cannot become a false PASS;
+3. records whether a direct query to `1.1.1.1` is reachable during healthy preflight;
+4. issues an authenticated `PUT /v1/vpn/status` with `stopped`;
+5. waits for the stopped state and explicitly confirms the Gluetun container is still running;
+6. asserts public HTTPS is blocked;
+7. asserts ordinary namespace DNS resolution is blocked and, if direct public-resolver access worked during preflight, asserts that direct path is blocked too;
+8. restores VPN status in a `finally` path;
+9. waits for running + Docker healthy;
+10. requires external connectivity to return through a public IP different from the host.
 
 If a test assertion or helper call fails after the VPN has been stopped, restoration is still attempted. A restoration failure is prominent and causes overall failure.
 

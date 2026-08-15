@@ -10,10 +10,10 @@ $BackupDirectory = Join-Path $Root "backups"
 $TempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("media-server-backup-test-" + [guid]::NewGuid().ToString("N"))
 
 try {
+  # backup-config.ps1 is an in-process PowerShell script. A failure is a terminating
+  # error under ErrorActionPreference=Stop; do not use a possibly stale LASTEXITCODE
+  # from an unrelated native command as its success signal.
   & "$PSScriptRoot\backup-config.ps1"
-  if ($LASTEXITCODE -ne 0) {
-    throw "Default backup command failed."
-  }
 
   $Archive = Get-ChildItem -LiteralPath $BackupDirectory -Filter "media-server-config-*.zip" -File |
     Sort-Object LastWriteTimeUtc -Descending |

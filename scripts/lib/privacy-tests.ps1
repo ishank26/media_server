@@ -242,6 +242,16 @@ function Test-ExternalTcpConnectivity {
   return ($Result.ExitCode -eq 0)
 }
 
+function Test-DnsProbeToolAvailable {
+  $Result = Invoke-DockerCaptured -Arguments @("exec", "gluetun", "sh", "-c", "command -v nslookup >/dev/null 2>&1")
+  return ($Result.ExitCode -eq 0)
+}
+
+function Test-NamespaceDnsConnectivity {
+  $Result = Invoke-DockerCaptured -Arguments @("exec", "gluetun", "nslookup", "example.com")
+  return ($Result.ExitCode -eq 0)
+}
+
 function Test-DirectPublicDnsConnectivity {
   $Result = Invoke-DockerCaptured -Arguments @("exec", "gluetun", "nslookup", "example.com", "1.1.1.1")
   return ($Result.ExitCode -eq 0)
