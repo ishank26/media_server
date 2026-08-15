@@ -6,7 +6,7 @@ Promoted Gluetun and qBittorrent images are immutable repository inputs. A routi
 
 | Component | Readable release/tag | Immutable image reference | Upstream evidence | Approved | Validation state |
 | --- | --- | --- | --- | --- | --- |
-| Gluetun | `v3.41.1` | `qmcgaw/gluetun:v3.41.1@sha256:1a5bf4b4820a879cdf8d93d7ef0d2d963af56670c9ebff8981860b6804ebc8ab` | Gluetun release `v3.41.1`, revision `7f22fb3`; Docker Hub multi-platform index digest shown for the same tag | 2026-08-15 | Static pin approved; live privacy promotion pending SEC-003 integration evidence |
+| Gluetun | `v3.41.3` | `ghcr.io/qdm12/gluetun:v3.41.3@sha256:fa19cc76b2af13d57a8d3dc3066f2ada061b1c761b8aecf989b3877c0486e027` | Gluetun release `v3.41.3`, revision `3d1e20c`; official GHCR package lists the stable tags and multi-platform digest. `v3.41.3` fixes the port-forwarding deadlock in `v3.41.2`. | 2026-08-15 | Static pin approved; live privacy promotion pending SEC-003 integration evidence |
 | qBittorrent | LinuxServer `5.2.3_v2.0.14-ls471` | `ghcr.io/linuxserver/qbittorrent:5.2.3_v2.0.14-ls471@sha256:6816d2b144b1eb97665f886e41e18a14d026ba78c9d0953fc68a1211ea819433` | LinuxServer GitHub Container Registry package lists the tag and multi-platform digest | 2026-08-15 | Static pin approved; live policy/privacy promotion pending SEC-003 integration evidence |
 
 The digest after `@sha256:` is the multi-platform image-index digest, so the repository selects immutable platform manifests while retaining a readable upstream tag.
