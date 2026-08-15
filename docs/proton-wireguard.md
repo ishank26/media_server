@@ -6,7 +6,7 @@ This guide is for this repo's setup:
 Windows laptop
 Docker Desktop
 Gluetun
-Proton VPN Plus
+Proton VPN
 qBittorrent behind Gluetun
 Radarr / Sonarr / Prowlarr / Jellyfin outside the VPN
 ```
@@ -21,7 +21,7 @@ When generating the Proton manual WireGuard configuration, use these settings:
 | Platform / device | Linux, Router, or Generic WireGuard |
 | Country | United States, or your nearest country |
 | Server type | P2P-capable server if Proton shows this option |
-| Port forwarding | Enabled |
+| Port forwarding | Enabled only if your plan supports it |
 | NetShield | Off for first setup |
 | Moderate NAT | Off for first setup |
 | VPN Accelerator | On, if available |
@@ -31,7 +31,7 @@ When generating the Proton manual WireGuard configuration, use these settings:
 Use the import script:
 
 ```powershell
-.\scripts\import-wireguard-config.ps1 -Source "C:\Users\neo\Downloads\media_server_wireguard-US-FREE-57.conf"
+.\scripts\import-wireguard-config.ps1 -Source "C:\Path\To\wireguard.conf"
 ```
 
 This copies the full profile to:
@@ -40,7 +40,7 @@ This copies the full profile to:
 C:\MediaServer\config\gluetun\wireguard\wg0.conf
 ```
 
-and configures Gluetun in custom-provider WireGuard mode. This keeps the private key out of the repo `.env` file.
+and configures Gluetun in custom-provider WireGuard mode. This keeps the private key out of the repo `.env` file. The import helper removes IPv6 values from `Address`, `AllowedIPs`, and `DNS` entries because the current security baseline is intentionally IPv4-only.
 
 ## Legacy Proton-provider mode
 
@@ -98,6 +98,8 @@ VPN_PORT_FORWARDING=off
 
 Keep the server selection simple at first. Use only `SERVER_COUNTRIES` until the VPN connects successfully. Enable port forwarding only if your VPN plan supports it.
 
+Do not configure `FIREWALL_OUTBOUND_SUBNETS` for the Gluetun/qBittorrent namespace. Radarr and Sonarr reach qBittorrent over Docker networking at `gluetun:8080`; broad physical-LAN egress is intentionally excluded from the privacy boundary.
+
 ## Optional server filters
 
 After the basic setup works, you can narrow the Proton server selection if needed.
@@ -139,11 +141,13 @@ Then run the VPN route check:
 .\scripts\check-vpn.ps1
 ```
 
+Also follow [vpn-verification.md](vpn-verification.md) to confirm Gluetun health, `tun0`, the shared network namespace, explicit IPv6 disablement, and absence of a LAN egress exception.
+
 ## Common problems
 
 ### Gluetun says authentication failed
 
-Check that `WIREGUARD_PRIVATE_KEY` contains only the key value from the Proton `.conf` file.
+Check that `WIREGUARD_PRIVATE_KEY` contains only the key value from the Proton `.conf` file when using legacy provider mode.
 
 Do not use your normal Proton account password as the WireGuard private key.
 
@@ -179,21 +183,11 @@ If it does not open, check:
 .\scripts\logs.ps1 qbittorrent
 ```
 
-Also confirm your `.env` has the correct LAN subnet:
-
-```env
-LAN_SUBNET=192.168.1.0/24
-```
-
-If your laptop IP is `192.168.0.x`, use:
-
-```env
-LAN_SUBNET=192.168.0.0/24
-```
+Confirm Gluetun is healthy and that the qBittorrent Web UI is bound/published on the expected loopback port. Do not add a LAN firewall bypass to repair this path.
 
 ## Security reminders
 
 - Do not commit `.env`.
 - Do not share the WireGuard private key.
 - Do not paste VPN keys into GitHub issues.
-- Back up `.env` in a password manager or other secure location.
+- Prefer the full-config import so private WireGuard material stays outside the repo.

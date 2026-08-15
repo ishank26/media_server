@@ -6,6 +6,9 @@ services:
       - NET_ADMIN
     devices:
       - /dev/net/tun:/dev/net/tun
+    sysctls:
+      - net.ipv6.conf.all.disable_ipv6=1
+      - net.ipv6.conf.default.disable_ipv6=1
     environment:
       - TZ=${TZ}
       - VPN_SERVICE_PROVIDER=${VPN_SERVICE_PROVIDER}
@@ -17,7 +20,9 @@ services:
       # - SERVER_HOSTNAMES=${SERVER_HOSTNAMES}
       - VPN_PORT_FORWARDING=${VPN_PORT_FORWARDING}
       - VPN_PORT_FORWARDING_PROVIDER=${VPN_PORT_FORWARDING_PROVIDER:-}
-      - FIREWALL_OUTBOUND_SUBNETS=${LAN_SUBNET}
+      # Keep DNS behavior explicit so resolver traffic cannot silently drift to plaintext/LAN DNS.
+      - DNS_UPSTREAM_RESOLVER_TYPE=dot
+      - DNS_UPSTREAM_IPV6=off
     volumes:
       - ${MEDIA_SERVER_ROOT}/config/gluetun:/gluetun
     ports:
@@ -30,7 +35,8 @@ services:
     container_name: qbittorrent
     network_mode: service:gluetun
     depends_on:
-      - gluetun
+      gluetun:
+        condition: service_healthy
     environment:
       - PUID=1000
       - PGID=1000

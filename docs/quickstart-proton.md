@@ -11,10 +11,12 @@ Use this after cloning the repo on your Windows laptop.
 ## 2. Import your local WireGuard file
 
 ```powershell
-.\scripts\import-wireguard-config.ps1 -Source "C:\Users\neo\Downloads\media_server_wireguard-US-FREE-57.conf"
+.\scripts\import-wireguard-config.ps1 -Source "C:\Path\To\wireguard.conf"
 ```
 
-This creates `.env`, copies the WireGuard profile outside the repo, detects your LAN subnet, and keeps the web UIs bound to localhost.
+This creates `.env`, copies the WireGuard profile outside the repo, strips IPv6 values from the imported profile, and keeps the web UIs bound to localhost.
+
+The Gluetun/qBittorrent namespace intentionally has no broad physical-LAN outbound exception. Do not add `FIREWALL_OUTBOUND_SUBNETS` or a `LAN_SUBNET` setting to make application connectivity work; Radarr and Sonarr should use Docker service addressing (`gluetun:8080`).
 
 ## 3. Generate a new manual WireGuard config when needed
 
@@ -35,39 +37,23 @@ Import the downloaded config with `scripts/import-wireguard-config.ps1`. Do not 
 
 Full details: [proton-wireguard.md](proton-wireguard.md)
 
-## 4. Set your LAN subnet
-
-Run:
-
-```powershell
-ipconfig
-```
-
-If your laptop IP starts with `192.168.1`, use:
-
-```env
-LAN_SUBNET=192.168.1.0/24
-```
-
-If your laptop IP starts with `192.168.0`, use:
-
-```env
-LAN_SUBNET=192.168.0.0/24
-```
-
-## 5. Start the stack
+## 4. Start the stack
 
 ```powershell
 .\scripts\start.ps1
 ```
 
-## 6. Check VPN and qBittorrent
+qBittorrent waits until Gluetun is Docker-healthy before it starts.
+
+## 5. Check VPN and qBittorrent
 
 ```powershell
 .\scripts\logs.ps1 gluetun
 .\scripts\logs.ps1 qbittorrent
 .\scripts\check-vpn.ps1
 ```
+
+For the fail-closed baseline checks, also follow [vpn-verification.md](vpn-verification.md).
 
 Open qBittorrent:
 

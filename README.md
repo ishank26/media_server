@@ -15,10 +15,10 @@ Starter Docker setup for a Windows laptop running a home media server stack.
 
 ## Network design
 
-qBittorrent shares Gluetun's network:
+qBittorrent shares Gluetun's network namespace and has no independent Docker network path:
 
 ```text
-Gluetun / Proton VPN
+Gluetun / VPN
 └── qBittorrent
 
 Normal Docker networking
@@ -28,7 +28,9 @@ Normal Docker networking
 └── Prowlarr
 ```
 
-This keeps qBittorrent behind Proton VPN while keeping the other apps easy to access from your browser.
+The Gluetun/qBittorrent namespace explicitly disables IPv6 and uses Gluetun DNS with DNS-over-TLS upstream resolution. No broad physical-LAN outbound subnet is granted to Gluetun. Radarr and Sonarr reach the qBittorrent Web API through Docker networking at `http://gluetun:8080` rather than through a LAN exception.
+
+Gluetun's firewall is the runtime kill switch. qBittorrent also waits for Gluetun's Docker health check before starting.
 
 ## Requirements
 
@@ -63,7 +65,7 @@ C:\MediaServer
 ### 3. Import your WireGuard config
 
 ```powershell
-.\scripts\import-wireguard-config.ps1 -Source "C:\Users\neo\Downloads\media_server_wireguard-US-FREE-57.conf"
+.\scripts\import-wireguard-config.ps1 -Source "C:\Path\To\wireguard.conf"
 ```
 
 This creates `.env`, copies the WireGuard profile to:
@@ -72,7 +74,7 @@ This creates `.env`, copies the WireGuard profile to:
 C:\MediaServer\config\gluetun\wireguard\wg0.conf
 ```
 
-and sets private localhost bindings for the app web UIs.
+and sets private localhost bindings for the app web UIs. The import helper strips IPv6 values from `Address`, `AllowedIPs`, and `DNS` entries because this security baseline is IPv4-only.
 
 If your VPN plan supports port forwarding, import with:
 
@@ -87,13 +89,13 @@ copy .env.example .env
 notepad .env
 ```
 
-For manual setup, set at least:
+For manual full-config setup, set at least:
 
 ```env
 MEDIA_SERVER_ROOT=C:/MediaServer
-LAN_SUBNET=192.168.0.0/24
 VPN_SERVICE_PROVIDER=custom
 VPN_TYPE=wireguard
+WIREGUARD_CONFIG_MODE=file
 ```
 
 and place the WireGuard profile at:
@@ -101,6 +103,8 @@ and place the WireGuard profile at:
 ```text
 C:\MediaServer\config\gluetun\wireguard\wg0.conf
 ```
+
+Do not add `FIREWALL_OUTBOUND_SUBNETS` to Gluetun as a convenience fix. The qBittorrent path is intentionally not allowed broad physical-LAN egress.
 
 ### 4. Start the stack
 
@@ -120,7 +124,7 @@ docker compose up -d
 .\scripts\logs.ps1 gluetun
 ```
 
-Look for a successful VPN connection.
+Look for a successful VPN connection and healthy status.
 
 Then check qBittorrent:
 
@@ -144,7 +148,7 @@ Open these in your browser:
 
 ## Folder paths to use inside apps
 
-All containers see the same shared data folder as `/data`.
+All containers currently see the shared data folder as `/data`.
 
 Use these paths inside the apps:
 
@@ -252,13 +256,13 @@ Run:
 .\scripts\check-vpn.ps1
 ```
 
-The script compares the public IP from the Gluetun network path against the normal Windows laptop public IP.
+The current compatibility check compares the public IP from the Gluetun network path against the normal Windows laptop public IP. The security hardening backlog adds stronger policy and kill-switch verification.
 
 Full guide: [docs/vpn-verification.md](docs/vpn-verification.md)
 
 ## Port forwarding
 
-Port forwarding is off by default because many free VPN plans do not support it. Enable it only for a VPN plan that explicitly supports forwarded ports.
+Port forwarding is off by default because it is not required for the privacy boundary. Enable it only for a VPN plan that explicitly supports forwarded ports.
 
 Notes: [docs/port-forward-sync.md](docs/port-forward-sync.md)
 
@@ -297,9 +301,8 @@ The default setup binds app web UIs to localhost for private use. For storage gr
 # Restore app config
 .\scripts\restore-config.ps1 "C:\MediaServer\backups\media-server-config-YYYYMMDD-HHMMSS.zip"
 
-# Update images
-docker compose pull
-docker compose up -d
+# Pull images only as part of a reviewed/tested update
+# docker compose pull
 ```
 
 ## Storage upgrade path
