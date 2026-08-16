@@ -18,6 +18,8 @@ The full WireGuard profile at `config\gluetun\wireguard\wg0.conf` is treated as 
 
 SABnzbd's `sabnzbd.ini` is also treated as secret-bearing because it can contain NNTP provider credentials and SAB API keys.
 
+Bindery's complete `config\bindery` tree is treated as secret-bearing. Its persisted SQLite/application state can contain download-client credentials, indexer credentials, generated API/session material, and authentication state. The normal backup process therefore does not stage or archive this directory at all.
+
 ## Create a normal backup
 
 Run:
@@ -26,7 +28,7 @@ Run:
 .\scripts\backup-config.ps1
 ```
 
-The script stages a copy of `config`, removes known secret-bearing files, scans supported text configuration formats for private-key/API/WebUI credential material, and creates a sanitized ZIP under:
+The script stages a copy of eligible `config` content, omits Bindery's secret-bearing config tree, removes other known secret-bearing files, scans supported text configuration formats for private-key/API/WebUI credential material, and creates a sanitized ZIP under:
 
 ```text
 C:\MediaServer\backups
@@ -44,7 +46,8 @@ A normal archive must not contain:
 - Gluetun control-server authentication files/API keys;
 - the DPAPI qBittorrent credential file;
 - qBittorrent WebUI/API password material detected by the backup safety checks;
-- SABnzbd's `sabnzbd.ini` containing NNTP credentials/API keys.
+- SABnzbd's `sabnzbd.ini` containing NNTP credentials/API keys;
+- the `config\bindery` tree.
 
 The archive also does not contain Plex's `plex_config` or `plex_transcode` Docker named volumes because they are outside `C:\MediaServer\config`.
 
@@ -60,6 +63,18 @@ If Plex disaster recovery is required, back up the named volume using a separate
 
 `plex_transcode` is temporary working data and ordinarily does not need disaster-recovery backup.
 
+## Bindery config backup boundary
+
+Bindery persists under:
+
+```text
+C:\MediaServer\config\bindery
+```
+
+Do not copy this directory into the normal plaintext config ZIP. If Bindery disaster recovery becomes important, use a separately reviewed encrypted/protected backup process for the directory or for a supported Bindery backup artifact, and verify restore behavior independently before relying on it.
+
+The final book library under `C:\MediaServer\data\media\books` is media data and is outside the config ZIP just like movie/TV media.
+
 ## Secret-inclusive backups
 
 `-IncludeSecrets` deliberately refuses to create a plaintext ZIP:
@@ -68,7 +83,7 @@ If Plex disaster recovery is required, back up the named volume using a separate
 .\scripts\backup-config.ps1 -IncludeSecrets
 ```
 
-This must fail. If disaster-recovery policy requires retaining `C:\MediaServer\secrets`, the WireGuard profile, SABnzbd provider credentials, or Plex configuration, copy them only into a separately verified encrypted/protected destination using your organization's approved mechanism. Do not add an unencrypted exception to this script.
+This must fail. If disaster-recovery policy requires retaining `C:\MediaServer\secrets`, the WireGuard profile, SABnzbd provider credentials, Bindery configuration, or Plex configuration, copy them only into a separately verified encrypted/protected destination using your approved mechanism. Do not add an unencrypted exception to this script.
 
 ## Restore from a sanitized backup
 
@@ -85,13 +100,14 @@ The restore script:
 3. extracts the sanitized backup into `C:\MediaServer\config`;
 4. leaves the stack stopped for review.
 
-A sanitized restore intentionally does **not** restore VPN/private-control credentials, SABnzbd's credential-bearing INI, or the Plex named-volume database. Before normal startup:
+A sanitized restore intentionally does **not** restore VPN/private-control credentials, SABnzbd's credential-bearing INI, Bindery's secret-bearing config tree, or the Plex named-volume database. Before normal startup:
 
 1. re-import or regenerate a dedicated WireGuard profile with `scripts/import-wireguard-config.ps1`;
 2. recreate the qBittorrent protected credential with `scripts/save-qbittorrent-credential.ps1` when needed;
 3. recreate any Gluetun least-privilege control API credentials used by privacy verification or optional port synchronization;
 4. reconfigure SABnzbd locally, including NNTP provider credentials, folders, categories, and its API integrations;
-5. separately restore/reclaim Plex if its named volume was not retained.
+5. reconfigure Bindery locally, including its admin/auth state, Newznab indexer(s), SABnzbd connection, and `books` category unless a separately protected Bindery backup was restored;
+6. separately restore/reclaim Plex if its named volume was not retained.
 
 Then start through the repository's normal startup path.
 
@@ -103,7 +119,7 @@ If config already exists, the restore script moves it to a folder like:
 C:\MediaServer\config-before-restore-YYYYMMDD-HHMMSS
 ```
 
-Keep that folder only until the restored applications are verified. It can itself contain secret-bearing historical configuration, so protect and remove it appropriately rather than treating it as an ordinary backup.
+Keep that folder only until the restored applications are verified. It can itself contain secret-bearing historical configuration, including Bindery state, so protect and remove it appropriately rather than treating it as an ordinary backup.
 
 ## `.env`
 
@@ -111,14 +127,20 @@ The preferred full WireGuard import keeps the VPN private key out of `.env`. Tre
 
 ## How often to back up
 
-Create a sanitized config backup after meaningful application configuration changes and before storage/host migrations or major upgrades. The backup does not replace a separate media-library or Plex named-volume backup strategy.
+Create a sanitized config backup after meaningful application configuration changes and before storage/host migrations or major upgrades. The backup does not replace separate media-library, Bindery protected-config, or Plex named-volume backup strategies.
 
 ## Validation
 
-For a release/security change, expand a newly created archive into a temporary directory and confirm known secret filenames and values are absent. Also run:
+For a release/security change, expand a newly created archive into a temporary directory and confirm known secret filenames, the Bindery config tree, and secret values are absent. Also run:
 
 ```powershell
 .\scripts\test-backup-security.ps1
+```
+
+Expected book-release evidence includes:
+
+```text
+[PASS] BINDERY_SECRET_CONFIG_EXCLUDED
 ```
 
 and the required negative test:
