@@ -87,8 +87,13 @@ function Invoke-RepositoryPowerShell {
     throw "Could not locate a PowerShell executable under PSHOME."
   }
 
-  & $Executable -NoProfile -ExecutionPolicy Bypass -File $ScriptPath
-  return $LASTEXITCODE
+  # Stream child-script output to the console without allowing it to become part
+  # of this function's return value. Otherwise assigning this function's result
+  # captures both stdout and the numeric exit code, causing successful scripts
+  # that print status messages to be misclassified as failures.
+  & $Executable -NoProfile -ExecutionPolicy Bypass -File $ScriptPath | Out-Host
+  $ChildExit = $LASTEXITCODE
+  return [int]$ChildExit
 }
 
 if ($SkipPrivacyVerification) {

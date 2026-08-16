@@ -45,12 +45,30 @@ try {
     Where-Object { $_.Name -match '^(credential\.xml|privacy-test-api-key|port-sync-api-key)$' } |
     Remove-Item -Force
 
-  $QbitConfig = Join-Path $StagedConfig "qbittorrent\qBittorrent.conf"
-  if (Test-Path -LiteralPath $QbitConfig -PathType Leaf) {
-    $Sanitized = Get-Content -LiteralPath $QbitConfig | Where-Object {
-      $_ -notmatch '^\s*WebUI\\(Password|APIKey)'
+  # LinuxServer.io stores the live qBittorrent config under
+  # /config/qBittorrent/qBittorrent.conf, which maps to
+  # config\qbittorrent\qBittorrent\qBittorrent.conf on the host. Sanitize every
+  # qBittorrent.conf below the staged qBittorrent tree rather than assuming the
+  # file is directly under config\qbittorrent.
+  $QbitConfigRoot = Join-Path $StagedConfig "qbittorrent"
+  if (Test-Path -LiteralPath $QbitConfigRoot -PathType Container) {
+    foreach ($QbitConfig in Get-ChildItem -LiteralPath $QbitConfigRoot -Recurse -File -Filter "qBittorrent.conf" -ErrorAction SilentlyContinue) {
+      $Sanitized = Get-Content -LiteralPath $QbitConfig.FullName | Where-Object {
+        $_ -notmatch '^\s*WebUI\\(Password|APIKey)'
+      }
+      Set-Content -LiteralPath $QbitConfig.FullName -Value $Sanitized
     }
-    Set-Content -LiteralPath $QbitConfig -Value $Sanitized
+
+    # qBittorrent creates an ipc-socket while it is running. On Docker Desktop
+    # bind mounts this can appear in the Windows staging tree as a non-readable
+    # special file, which Compress-Archive cannot open. It is ephemeral runtime
+    # state, not restorable configuration, so explicitly remove only this known
+    # runtime artifact rather than silently skipping arbitrary unreadable files.
+    $RuntimeArtifacts = @(Get-ChildItem -LiteralPath $QbitConfigRoot -Recurse -Force -ErrorAction SilentlyContinue |
+      Where-Object { $_.Name -eq "ipc-socket" })
+    foreach ($RuntimeArtifact in $RuntimeArtifacts) {
+      Remove-Item -LiteralPath $RuntimeArtifact.FullName -Force -ErrorAction Stop
+    }
   }
 
   $TextExtensions = @(".conf", ".ini", ".toml", ".txt", ".xml", ".json", ".yaml", ".yml")

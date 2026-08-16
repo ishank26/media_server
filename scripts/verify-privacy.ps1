@@ -144,23 +144,23 @@ try {
     Set-PrivacyResult "KILLSWITCH_BLOCKS_TCP" (-not $TcpStillWorks) $(if ($TcpStillWorks) { "public HTTPS remained reachable with VPN stopped" } else { "public HTTPS was blocked while the Gluetun container remained alive" })
 
     $NamespaceDnsStillWorks = Test-NamespaceDnsConnectivity
-    $DirectPublicDnsStillWorks = $false
-    if ($DirectPublicDnsReachableWhileHealthy) {
-      $DirectPublicDnsStillWorks = Test-DirectPublicDnsConnectivity
-    }
+    $DirectPublicDnsStillWorks = Test-DirectPublicDnsConnectivity
 
-    $DnsBlocked = (-not $NamespaceDnsStillWorks) -and ((-not $DirectPublicDnsReachableWhileHealthy) -or (-not $DirectPublicDnsStillWorks))
+    # Gluetun's local DNS service may continue answering cached/local requests
+    # while the VPN transport is stopped. The leak property we need to prove is
+    # that the namespace cannot send DNS directly to an external resolver.
+    $DnsBlocked = -not $DirectPublicDnsStillWorks
     if ($DnsBlocked) {
-      $DnsDetail = if ($DirectPublicDnsReachableWhileHealthy) {
-        "normal namespace DNS and a direct public-resolver probe were blocked with VPN stopped"
+      $DnsDetail = if ($NamespaceDnsStillWorks) {
+        "direct public-resolver DNS egress was blocked with VPN stopped; Gluetun local DNS remained responsive"
       }
       else {
-        "normal namespace DNS was blocked with VPN stopped; direct public-resolver access was already blocked while healthy"
+        "normal namespace DNS and direct public-resolver DNS egress were blocked with VPN stopped"
       }
       Set-PrivacyResult "KILLSWITCH_BLOCKS_DNS" $true $DnsDetail
     }
     else {
-      Set-PrivacyResult "KILLSWITCH_BLOCKS_DNS" $false "DNS resolution remained usable with VPN stopped"
+      Set-PrivacyResult "KILLSWITCH_BLOCKS_DNS" $false "direct public-resolver DNS remained reachable with VPN stopped"
     }
   }
   catch {

@@ -7,11 +7,26 @@ function Invoke-DockerCaptured {
   param([Parameter(Mandatory = $true)][string[]]$Arguments)
 
   $Docker = Get-DockerCommand
-  $Output = @(& $Docker @Arguments 2>&1)
-  $ExitCode = $LASTEXITCODE
+  $PreviousErrorActionPreference = $ErrorActionPreference
+  try {
+    # Docker commands in the privacy harness intentionally fail during negative
+    # checks (for example, an image-inspect cache miss and kill-switch probes).
+    # Windows PowerShell can promote redirected native stderr to a terminating
+    # NativeCommandError when the caller uses ErrorActionPreference=Stop. Capture
+    # the native result under Continue and decide success exclusively from the
+    # native exit code instead.
+    $ErrorActionPreference = "Continue"
+    $Output = @(& $Docker @Arguments 2>&1)
+    $ExitCode = $LASTEXITCODE
+  }
+  finally {
+    $ErrorActionPreference = $PreviousErrorActionPreference
+  }
+
+  $OutputText = @($Output | ForEach-Object { [string]$_ }) -join "`n"
   return [pscustomobject]@{
     ExitCode = $ExitCode
-    Output = ($Output -join "`n").Trim()
+    Output = $OutputText.Trim()
   }
 }
 
@@ -124,11 +139,12 @@ function Test-TunnelInterfacePresent {
 }
 
 function Test-IPv6DisabledRuntime {
-  $Sysctl = Invoke-DockerCaptured -Arguments @(
-    "exec", "gluetun", "sh", "-c",
-    'test "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6)" = "1" && test "$(cat /proc/sys/net/ipv6/conf/default/disable_ipv6)" = "1"'
-  )
-  if ($Sysctl.ExitCode -ne 0) {
+  # Read each sysctl directly instead of routing shell substitutions through
+  # docker.exe. This avoids Windows PowerShell/native quoting differences.
+  $All = Invoke-DockerCaptured -Arguments @("exec", "gluetun", "cat", "/proc/sys/net/ipv6/conf/all/disable_ipv6")
+  $Default = Invoke-DockerCaptured -Arguments @("exec", "gluetun", "cat", "/proc/sys/net/ipv6/conf/default/disable_ipv6")
+  if ($All.ExitCode -ne 0 -or $Default.ExitCode -ne 0 -or
+      $All.Output.Trim() -ne "1" -or $Default.Output.Trim() -ne "1") {
     return $false
   }
 
@@ -206,14 +222,31 @@ function Get-GluetunVpnStatus {
 function Set-GluetunVpnStatus {
   param([Parameter(Mandatory = $true)][ValidateSet("running", "stopped")][string]$Status)
 
-  $Body = "{`"status`":`"$Status`"}"
-  $Result = Invoke-NamespaceCurl -UsePrivacyAuth -CurlArguments @(
-    "-fsS", "--connect-timeout", "3", "--max-time", "10",
-    "-X", "PUT", "-H", "Content-Type: application/json", "--data", $Body,
-    "http://127.0.0.1:8000/v1/vpn/status"
-  )
-  if ($Result.ExitCode -ne 0) {
-    throw "Authenticated Gluetun VPN status update to '$Status' failed."
+  # Passing JSON directly through Windows PowerShell -> docker.exe -> curl can
+  # strip/reshape quoting and make Gluetun receive invalid JSON. Put the tiny
+  # non-secret request body in the already-mounted secret directory and let curl
+  # read the bytes verbatim from the container-side bind mount.
+  $SecretRoot = Get-GluetunSecretRoot
+  $FileName = "vpn-status-$([guid]::NewGuid().ToString('N')).json"
+  $HostPath = Join-Path $SecretRoot $FileName
+  $ContainerPath = "/run/media-server-secrets/gluetun/$FileName"
+
+  try {
+    $Body = @{ status = $Status } | ConvertTo-Json -Compress
+    Set-Content -LiteralPath $HostPath -Value $Body -NoNewline -Encoding ASCII
+
+    $Result = Invoke-NamespaceCurl -UsePrivacyAuth -CurlArguments @(
+      "-fsS", "--connect-timeout", "3", "--max-time", "10",
+      "-X", "PUT", "-H", "Content-Type: application/json",
+      "--data-binary", "@$ContainerPath",
+      "http://127.0.0.1:8000/v1/vpn/status"
+    )
+    if ($Result.ExitCode -ne 0) {
+      throw "Authenticated Gluetun VPN status update to '$Status' failed."
+    }
+  }
+  finally {
+    Remove-Item -LiteralPath $HostPath -Force -ErrorAction SilentlyContinue
   }
 }
 
