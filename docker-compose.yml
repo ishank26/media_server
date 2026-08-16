@@ -50,6 +50,22 @@ services:
       - ${MEDIA_SERVER_ROOT}/data/downloads:/data/downloads
     restart: unless-stopped
 
+  sabnzbd:
+    image: lscr.io/linuxserver/sabnzbd:latest
+    container_name: sabnzbd
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=${TZ}
+    volumes:
+      - ${MEDIA_SERVER_ROOT}/config/sabnzbd:/config
+      - ${MEDIA_SERVER_ROOT}/data/downloads:/data/downloads
+    ports:
+      - ${APP_BIND_IP}:8081:8080
+    networks:
+      - usenet_control
+    restart: unless-stopped
+
   jellyfin:
     image: lscr.io/linuxserver/jellyfin:latest
     container_name: jellyfin
@@ -83,6 +99,7 @@ services:
     networks:
       - download_control
       - arr_control
+      - usenet_control
     restart: unless-stopped
 
   sonarr:
@@ -101,6 +118,7 @@ services:
     networks:
       - download_control
       - arr_control
+      - usenet_control
     restart: unless-stopped
 
   prowlarr:
@@ -146,3 +164,6 @@ networks:
   download_control:
   arr_control:
   jellyfin_net:
+  # SABnzbd is reachable only by Radarr/Sonarr on this internal application network.
+  # Its NNTP connection uses ordinary Docker egress with provider TLS; it is not routed through Gluetun.
+  usenet_control:
