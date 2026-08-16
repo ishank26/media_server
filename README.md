@@ -1,6 +1,6 @@
 # Media Server
 
-Windows + Docker Desktop media server stack with Gluetun, qBittorrent, Radarr, Sonarr, Prowlarr, and Jellyfin.
+Windows + Docker Desktop media server stack with Gluetun, qBittorrent, Radarr, Sonarr, Prowlarr, Jellyfin, and Seerr.
 
 > Use this stack only for media you own, public-domain/Creative Commons media, personal media, or content you otherwise have rights to access and store.
 
@@ -17,7 +17,8 @@ Normal application networks
 ├── Radarr
 ├── Sonarr
 ├── Prowlarr
-└── Jellyfin
+├── Jellyfin
+└── Seerr (request UI; no download/media mounts)
 ```
 
 The qBittorrent/Gluetun namespace disables IPv6, uses explicit DNS-over-TLS upstream policy, and has no broad physical-LAN outbound exception. qBittorrent is also bound to `tun0` by Web API policy. Gluetun's firewall is the runtime kill switch; Docker health only gates cold start.
@@ -125,6 +126,7 @@ After a successful normal gate, default loopback URLs are:
 | Radarr | http://localhost:7878 |
 | Sonarr | http://localhost:8989 |
 | Prowlarr | http://localhost:9696 |
+| Seerr | http://localhost:5055 |
 
 Use these current container paths:
 
@@ -143,6 +145,16 @@ Port: 8080
 ```
 
 Prowlarr reaches Radarr/Sonarr using `http://radarr:7878` and `http://sonarr:8989`.
+
+Configure Seerr with the internal application addresses:
+
+```text
+Jellyfin: http://jellyfin:8096
+Radarr:   http://radarr:7878
+Sonarr:   http://sonarr:8989
+```
+
+Seerr intentionally has no download/media mounts and is not connected to `download_control`. For private phone access through Tailscale, see [docs/mobile-access.md](docs/mobile-access.md).
 
 ## qBittorrent policy
 
