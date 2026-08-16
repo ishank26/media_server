@@ -139,11 +139,13 @@ function Test-TunnelInterfacePresent {
 }
 
 function Test-IPv6DisabledRuntime {
+  # Avoid shell quote-escaping that Windows PowerShell can pass differently to
+  # docker.exe. Read the values directly and compare the captured output.
   $Sysctl = Invoke-DockerCaptured -Arguments @(
     "exec", "gluetun", "sh", "-c",
-    'test "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6)" = "1" && test "$(cat /proc/sys/net/ipv6/conf/default/disable_ipv6)" = "1"'
+    'printf "%s %s" "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6)" "$(cat /proc/sys/net/ipv6/conf/default/disable_ipv6)"'
   )
-  if ($Sysctl.ExitCode -ne 0) {
+  if ($Sysctl.ExitCode -ne 0 -or $Sysctl.Output.Trim() -ne "1 1") {
     return $false
   }
 
@@ -221,14 +223,31 @@ function Get-GluetunVpnStatus {
 function Set-GluetunVpnStatus {
   param([Parameter(Mandatory = $true)][ValidateSet("running", "stopped")][string]$Status)
 
-  $Body = "{`"status`":`"$Status`"}"
-  $Result = Invoke-NamespaceCurl -UsePrivacyAuth -CurlArguments @(
-    "-fsS", "--connect-timeout", "3", "--max-time", "10",
-    "-X", "PUT", "-H", "Content-Type: application/json", "--data", $Body,
-    "http://127.0.0.1:8000/v1/vpn/status"
-  )
-  if ($Result.ExitCode -ne 0) {
-    throw "Authenticated Gluetun VPN status update to '$Status' failed."
+  # Passing JSON directly through Windows PowerShell -> docker.exe -> curl can
+  # strip/reshape quoting and make Gluetun receive invalid JSON. Put the tiny
+  # non-secret request body in the already-mounted secret directory and let curl
+  # read the bytes verbatim from the container-side bind mount.
+  $SecretRoot = Get-GluetunSecretRoot
+  $FileName = "vpn-status-$([guid]::NewGuid().ToString('N')).json"
+  $HostPath = Join-Path $SecretRoot $FileName
+  $ContainerPath = "/run/media-server-secrets/gluetun/$FileName"
+
+  try {
+    $Body = @{ status = $Status } | ConvertTo-Json -Compress
+    Set-Content -LiteralPath $HostPath -Value $Body -NoNewline -Encoding ASCII
+
+    $Result = Invoke-NamespaceCurl -UsePrivacyAuth -CurlArguments @(
+      "-fsS", "--connect-timeout", "3", "--max-time", "10",
+      "-X", "PUT", "-H", "Content-Type: application/json",
+      "--data-binary", "@$ContainerPath",
+      "http://127.0.0.1:8000/v1/vpn/status"
+    )
+    if ($Result.ExitCode -ne 0) {
+      throw "Authenticated Gluetun VPN status update to '$Status' failed."
+    }
+  }
+  finally {
+    Remove-Item -LiteralPath $HostPath -Force -ErrorAction SilentlyContinue
   }
 }
 
