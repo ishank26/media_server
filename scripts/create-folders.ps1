@@ -15,6 +15,7 @@ $Folders = @(
   "$Root\config\sonarr",
   "$Root\config\prowlarr",
   "$Root\config\seerr",
+  "$Root\config\seerr-plex",
   "$Root\data\media\movies",
   "$Root\data\media\tv",
   "$Root\data\downloads\incomplete",
