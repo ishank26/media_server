@@ -40,6 +40,16 @@ Invoke-ContainmentCheck "QBIT_FINAL_MEDIA_ABSENT" {
   return ($LASTEXITCODE -eq 0)
 }
 
+Invoke-ContainmentCheck "SAB_DOWNLOADS_RW" {
+  & $Docker exec sabnzbd sh -c 'touch /data/downloads/.containment-test && rm -f /data/downloads/.containment-test' 2>$null
+  return ($LASTEXITCODE -eq 0)
+}
+
+Invoke-ContainmentCheck "SAB_FINAL_MEDIA_ABSENT" {
+  & $Docker exec sabnzbd sh -c 'test ! -e /data/media' 2>$null
+  return ($LASTEXITCODE -eq 0)
+}
+
 Invoke-ContainmentCheck "JELLYFIN_MEDIA_READ_ONLY" {
   & $Docker exec jellyfin sh -c 'touch /data/media/movies/.containment-write-test >/dev/null 2>&1' 2>$null
   $WriteSucceeded = ($LASTEXITCODE -eq 0)
@@ -59,6 +69,16 @@ Invoke-ContainmentCheck "SONARR_CAN_RESOLVE_GLUETUN" {
   return ($LASTEXITCODE -eq 0)
 }
 
+Invoke-ContainmentCheck "RADARR_CAN_RESOLVE_SABNZBD" {
+  & $Docker exec radarr getent hosts sabnzbd 2>$null | Out-Null
+  return ($LASTEXITCODE -eq 0)
+}
+
+Invoke-ContainmentCheck "SONARR_CAN_RESOLVE_SABNZBD" {
+  & $Docker exec sonarr getent hosts sabnzbd 2>$null | Out-Null
+  return ($LASTEXITCODE -eq 0)
+}
+
 Invoke-ContainmentCheck "PROWLARR_CAN_RESOLVE_ARR" {
   & $Docker exec prowlarr getent hosts radarr 2>$null | Out-Null
   $RadarrOk = ($LASTEXITCODE -eq 0)
@@ -69,6 +89,11 @@ Invoke-ContainmentCheck "PROWLARR_CAN_RESOLVE_ARR" {
 
 Invoke-ContainmentCheck "PROWLARR_CANNOT_RESOLVE_GLUETUN" {
   & $Docker exec prowlarr getent hosts gluetun 2>$null | Out-Null
+  return ($LASTEXITCODE -ne 0)
+}
+
+Invoke-ContainmentCheck "PROWLARR_CANNOT_RESOLVE_SABNZBD" {
+  & $Docker exec prowlarr getent hosts sabnzbd 2>$null | Out-Null
   return ($LASTEXITCODE -ne 0)
 }
 
@@ -84,6 +109,11 @@ Invoke-ContainmentCheck "SEERR_CAN_RESOLVE_REQUIRED_APPS" {
 
 Invoke-ContainmentCheck "SEERR_CANNOT_RESOLVE_GLUETUN" {
   & $Docker exec seerr getent hosts gluetun 2>$null | Out-Null
+  return ($LASTEXITCODE -ne 0)
+}
+
+Invoke-ContainmentCheck "SEERR_CANNOT_RESOLVE_SABNZBD" {
+  & $Docker exec seerr getent hosts sabnzbd 2>$null | Out-Null
   return ($LASTEXITCODE -ne 0)
 }
 
