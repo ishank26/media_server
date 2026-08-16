@@ -76,6 +76,13 @@ Invoke-ContainmentCheck "SAB_BOOK_LIBRARY_ABSENT" {
   return ($LASTEXITCODE -eq 0)
 }
 
+Invoke-ContainmentCheck "SAB_NETWORKS_BOUNDED" {
+  $Networks = @(Get-ContainerNetworkNames -ContainerName "sabnzbd")
+  $UsenetControl = @($Networks | Where-Object { $_ -match '(^|_)usenet_control$' })
+  $BookUsenet = @($Networks | Where-Object { $_ -match '(^|_)book_usenet$' })
+  return ($Networks.Count -eq 2 -and $UsenetControl.Count -eq 1 -and $BookUsenet.Count -eq 1)
+}
+
 Invoke-ContainmentCheck "JELLYFIN_MEDIA_READ_ONLY" {
   & $Docker exec jellyfin sh -c 'touch /data/media/movies/.containment-write-test >/dev/null 2>&1' 2>$null
   $WriteSucceeded = ($LASTEXITCODE -eq 0)
