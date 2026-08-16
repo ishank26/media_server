@@ -1,6 +1,6 @@
 # Media Server
 
-Windows + Docker Desktop media server stack with Gluetun, qBittorrent, Radarr, Sonarr, Prowlarr, Jellyfin, and Seerr.
+Windows + Docker Desktop media server stack with Gluetun, qBittorrent, SABnzbd, Radarr, Sonarr, Prowlarr, Jellyfin, and Seerr.
 
 > Use this stack only for media you own, public-domain/Creative Commons media, personal media, or content you otherwise have rights to access and store.
 
@@ -18,17 +18,20 @@ Normal application networks
 ├── Sonarr
 ├── Prowlarr
 ├── Jellyfin
-└── Seerr (request UI; no download/media mounts)
+├── Seerr (request UI; no download/media mounts)
+└── SABnzbd (Usenet client; download mount only)
 ```
 
 The qBittorrent/Gluetun namespace disables IPv6, uses explicit DNS-over-TLS upstream policy, and has no broad physical-LAN outbound exception. qBittorrent is also bound to `tun0` by Web API policy. Gluetun's firewall is the runtime kill switch; Docker health only gates cold start.
 
-The primary release invariant is fail closed: if VPN/privacy policy cannot be proven, the normal startup path must not declare the stack ready for downloads.
+SABnzbd uses a separate `usenet_control` network shared only with Radarr and Sonarr. Its provider-facing NNTP connection uses ordinary Docker egress and must be configured with provider TLS/SSL; it is not routed through the qBittorrent/Gluetun namespace.
+
+The primary release invariant is fail closed: if VPN/privacy policy cannot be proven, the normal startup path must not declare the stack ready for qBittorrent downloads.
 
 ## Requirements
 
 - Windows with Docker Desktop + WSL2
-- a dedicated WireGuard/VPN profile appropriate for the intended traffic
+- a dedicated WireGuard/VPN profile appropriate for the intended torrent traffic
 - PowerShell
 - a test/integration setup for security validation; no real torrent content is required
 
@@ -122,6 +125,7 @@ After a successful normal gate, default loopback URLs are:
 | App | URL |
 | --- | --- |
 | qBittorrent | http://localhost:8080 |
+| SABnzbd | http://localhost:8081 |
 | Jellyfin | http://localhost:8096 |
 | Radarr | http://localhost:7878 |
 | Sonarr | http://localhost:8989 |
@@ -144,6 +148,13 @@ Host: gluetun
 Port: 8080
 ```
 
+Configure Radarr/Sonarr to reach SABnzbd through its isolated Usenet network:
+
+```text
+Host: sabnzbd
+Port: 8080
+```
+
 Prowlarr reaches Radarr/Sonarr using `http://radarr:7878` and `http://sonarr:8989`.
 
 Configure Seerr with the internal application addresses:
@@ -154,7 +165,9 @@ Radarr:   http://radarr:7878
 Sonarr:   http://sonarr:8989
 ```
 
-Seerr intentionally has no download/media mounts and is not connected to `download_control`. For private phone access through Tailscale, see [docs/mobile-access.md](docs/mobile-access.md).
+Seerr intentionally has no download/media mounts and is not connected to `download_control` or `usenet_control`. For private phone access through Tailscale, see [docs/mobile-access.md](docs/mobile-access.md).
+
+For SABnzbd + Usenet provider configuration, shared download paths, categories, and Radarr/Sonarr integration, see [docs/usenet.md](docs/usenet.md).
 
 ## qBittorrent policy
 
@@ -178,7 +191,7 @@ Normal configuration backups are sanitized:
 .\scripts\test-backup-security.ps1
 ```
 
-They exclude WireGuard private material, Gluetun control credentials, qBittorrent credential material, and the external secrets directory. A plaintext `-IncludeSecrets` backup is refused. See [docs/backup-restore.md](docs/backup-restore.md).
+They exclude WireGuard private material, Gluetun control credentials, qBittorrent credential material, SABnzbd's provider/API-key-bearing `sabnzbd.ini`, and the external secrets directory. A plaintext `-IncludeSecrets` backup is refused. See [docs/backup-restore.md](docs/backup-restore.md).
 
 ## Port forwarding
 
@@ -197,10 +210,11 @@ See [docs/port-forward-sync.md](docs/port-forward-sync.md).
 .\scripts\logs.ps1
 .\scripts\logs.ps1 gluetun
 .\scripts\logs.ps1 qbittorrent
+.\scripts\logs.ps1 sabnzbd
 
 # Sanitized backup / restore
 .\scripts\backup-config.ps1
 .\scripts\restore-config.ps1 "C:\MediaServer\backups\media-server-config-YYYYMMDD-HHMMSS.zip"
 ```
 
-Do not treat `docker compose up -d` as the documented normal startup path because it bypasses the privacy readiness gate. Image pulls/upgrades must be reviewed and privacy-tested before promotion.
+Do not treat `docker compose up -d` as the documented normal startup path because it bypasses the qBittorrent privacy readiness gate. Image pulls/upgrades must be reviewed and privacy-tested before promotion.
