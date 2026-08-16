@@ -45,12 +45,19 @@ try {
     Where-Object { $_.Name -match '^(credential\.xml|privacy-test-api-key|port-sync-api-key)$' } |
     Remove-Item -Force
 
-  $QbitConfig = Join-Path $StagedConfig "qbittorrent\qBittorrent.conf"
-  if (Test-Path -LiteralPath $QbitConfig -PathType Leaf) {
-    $Sanitized = Get-Content -LiteralPath $QbitConfig | Where-Object {
-      $_ -notmatch '^\s*WebUI\\(Password|APIKey)'
+  # LinuxServer.io stores the live qBittorrent config under
+  # /config/qBittorrent/qBittorrent.conf, which maps to
+  # config\qbittorrent\qBittorrent\qBittorrent.conf on the host. Sanitize every
+  # qBittorrent.conf below the staged qBittorrent tree rather than assuming the
+  # file is directly under config\qbittorrent.
+  $QbitConfigRoot = Join-Path $StagedConfig "qbittorrent"
+  if (Test-Path -LiteralPath $QbitConfigRoot -PathType Container) {
+    foreach ($QbitConfig in Get-ChildItem -LiteralPath $QbitConfigRoot -Recurse -File -Filter "qBittorrent.conf" -ErrorAction SilentlyContinue) {
+      $Sanitized = Get-Content -LiteralPath $QbitConfig.FullName | Where-Object {
+        $_ -notmatch '^\s*WebUI\\(Password|APIKey)'
+      }
+      Set-Content -LiteralPath $QbitConfig.FullName -Value $Sanitized
     }
-    Set-Content -LiteralPath $QbitConfig -Value $Sanitized
   }
 
   $TextExtensions = @(".conf", ".ini", ".toml", ".txt", ".xml", ".json", ".yaml", ".yml")
