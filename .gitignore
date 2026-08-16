@@ -20,6 +20,6 @@ config-before-restore-*/
 Thumbs.db
 .vscode/
 .idea/
-
+wireguard.conf
 # Logs
 *.log

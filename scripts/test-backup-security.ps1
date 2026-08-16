@@ -25,7 +25,7 @@ try {
   New-Item -ItemType Directory -Force -Path $TempRoot | Out-Null
   Expand-Archive -LiteralPath $Archive.FullName -DestinationPath $TempRoot -Force
 
-  $ForbiddenNames = @("wg0.conf", "credential.xml", "privacy-test-api-key", "port-sync-api-key")
+  $ForbiddenNames = @("wg0.conf", "credential.xml", "privacy-test-api-key", "port-sync-api-key", "sabnzbd.ini")
   foreach ($Name in $ForbiddenNames) {
     if (Get-ChildItem -LiteralPath $TempRoot -Recurse -File -Filter $Name -ErrorAction SilentlyContinue) {
       throw "Sanitized backup contains forbidden file '$Name'."
@@ -62,6 +62,7 @@ try {
   }
 
   Write-Host "[PASS] DEFAULT_BACKUP_EXCLUDES_SECRETS"
+  Write-Host "[PASS] SABNZBD_SECRET_CONFIG_EXCLUDED"
   Write-Host "[PASS] PLAINTEXT_SECRET_BACKUP_REFUSED"
   exit 0
 }

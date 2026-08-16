@@ -71,6 +71,16 @@ try {
     }
   }
 
+  # SABnzbd's primary INI stores the NNTP provider username/password as well as
+  # SAB API keys. Exclude the whole secret-bearing INI from portable plaintext
+  # backups instead of trying to maintain an incomplete field-by-field scrubber.
+  # After restore, re-run the SABnzbd wizard/configuration locally.
+  $SabConfigRoot = Join-Path $StagedConfig "sabnzbd"
+  if (Test-Path -LiteralPath $SabConfigRoot -PathType Container) {
+    Get-ChildItem -LiteralPath $SabConfigRoot -Recurse -File -Filter "sabnzbd.ini" -ErrorAction SilentlyContinue |
+      Remove-Item -Force
+  }
+
   $TextExtensions = @(".conf", ".ini", ".toml", ".txt", ".xml", ".json", ".yaml", ".yml")
   $ForbiddenPatterns = @(
     '^\s*PrivateKey\s*=',
@@ -96,7 +106,7 @@ try {
   Compress-Archive -Path "$StagedConfig\*" -DestinationPath $ZipPath -Force
 
   Write-Host "Created sanitized config backup: $ZipPath"
-  Write-Host "Excluded WireGuard private material, Gluetun control credentials, and qBittorrent WebUI/API credential material."
+  Write-Host "Excluded WireGuard private material, Gluetun control credentials, qBittorrent WebUI/API credential material, and SABnzbd's secret-bearing sabnzbd.ini."
   Write-Host "External secrets under $(Get-MediaServerSecretsRoot) are never included by this command."
 }
 finally {
