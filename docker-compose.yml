@@ -233,8 +233,8 @@ networks:
   jellyfin_net:
   # Plex is isolated from ARR/download networks; only the Plex-specific Seerr instance joins this network.
   plex_net:
-  # SABnzbd is reachable only by Radarr/Sonarr on this application network.
-  # Its NNTP connection uses ordinary Docker egress with provider TLS; it is not routed through Gluetun.
+  # SABnzbd joins this network for Radarr/Sonarr control; Bindery reaches SABnzbd separately through book_usenet.
+  # Provider NNTP uses ordinary Docker egress with TLS; SABnzbd is not routed through Gluetun.
   usenet_control:
   # Bindery and SABnzbd share only this dedicated book-acquisition network.
   # Bindery is intentionally absent from Gluetun/qBittorrent, ARR, Plex, and Jellyfin networks.
