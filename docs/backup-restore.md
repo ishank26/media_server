@@ -14,6 +14,8 @@ C:\MediaServer\data\      # downloads and media; not handled by this config back
 
 The full WireGuard profile at `config\gluetun\wireguard\wg0.conf` is treated as secret-bearing because it contains the private key even though it lives under `config` for Gluetun compatibility.
 
+SABnzbd's `sabnzbd.ini` is also treated as secret-bearing because it can contain NNTP provider credentials and SAB API keys.
+
 ## Create a normal backup
 
 Run:
@@ -39,7 +41,8 @@ A normal archive must not contain:
 - `wg0.conf` or a WireGuard `PrivateKey` value;
 - Gluetun control-server authentication files/API keys;
 - the DPAPI qBittorrent credential file;
-- qBittorrent WebUI/API password material detected by the backup safety checks.
+- qBittorrent WebUI/API password material detected by the backup safety checks;
+- SABnzbd's `sabnzbd.ini` containing NNTP credentials/API keys.
 
 If the safety scan finds secret-bearing content that the script cannot safely exclude, the backup fails instead of creating an archive.
 
@@ -51,7 +54,7 @@ If the safety scan finds secret-bearing content that the script cannot safely ex
 .\scripts\backup-config.ps1 -IncludeSecrets
 ```
 
-This must fail. If disaster-recovery policy requires retaining `C:\MediaServer\secrets` or the WireGuard profile, copy them only into a separately verified encrypted/protected destination using your organization's approved mechanism. Do not add an unencrypted exception to this script.
+This must fail. If disaster-recovery policy requires retaining `C:\MediaServer\secrets`, the WireGuard profile, or SABnzbd provider credentials, copy them only into a separately verified encrypted/protected destination using your organization's approved mechanism. Do not add an unencrypted exception to this script.
 
 ## Restore from a sanitized backup
 
@@ -68,11 +71,12 @@ The restore script:
 3. extracts the sanitized backup into `C:\MediaServer\config`;
 4. leaves the stack stopped for review.
 
-A sanitized restore intentionally does **not** restore VPN/private-control credentials. Before normal startup:
+A sanitized restore intentionally does **not** restore VPN/private-control credentials or SABnzbd's credential-bearing INI. Before normal startup:
 
 1. re-import or regenerate a dedicated WireGuard profile with `scripts/import-wireguard-config.ps1`;
 2. recreate the qBittorrent protected credential with `scripts/save-qbittorrent-credential.ps1` when needed;
-3. recreate any Gluetun least-privilege control API credentials used by privacy verification or optional port synchronization.
+3. recreate any Gluetun least-privilege control API credentials used by privacy verification or optional port synchronization;
+4. reconfigure SABnzbd locally, including NNTP provider credentials, folders, categories, and its API integrations.
 
 Then start through the repository's normal startup path.
 
@@ -96,7 +100,13 @@ Create a sanitized config backup after meaningful application configuration chan
 
 ## Validation
 
-For a release/security change, expand a newly created archive into a temporary directory and confirm known secret filenames and values are absent. Also run the required negative test:
+For a release/security change, expand a newly created archive into a temporary directory and confirm known secret filenames and values are absent. Also run:
+
+```powershell
+.\scripts\test-backup-security.ps1
+```
+
+and the required negative test:
 
 ```powershell
 .\scripts\backup-config.ps1 -IncludeSecrets
