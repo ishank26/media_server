@@ -27,9 +27,14 @@ $StagedConfig = Join-Path $TempRoot "config"
 New-Item -ItemType Directory -Force -Path $StagedConfig | Out-Null
 
 try {
-  Get-ChildItem -LiteralPath $ConfigPath -Force | ForEach-Object {
-    Copy-Item -LiteralPath $_.FullName -Destination $StagedConfig -Recurse -Force
-  }
+  # Bindery's config tree is deliberately never staged because it contains its
+  # SQLite database plus application/API/download-client/indexer secrets. Skipping
+  # it before Copy-Item also avoids reading a live SQLite database unnecessarily.
+  Get-ChildItem -LiteralPath $ConfigPath -Force |
+    Where-Object { $_.Name -ne "bindery" } |
+    ForEach-Object {
+      Copy-Item -LiteralPath $_.FullName -Destination $StagedConfig -Recurse -Force
+    }
 
   $SecretPaths = @(
     (Join-Path $StagedConfig "gluetun\wireguard\wg0.conf"),
@@ -81,10 +86,7 @@ try {
       Remove-Item -Force
   }
 
-  # Bindery stores its SQLite database, application-generated API keys, session
-  # signing material, download-client credentials, and indexer credentials under
-  # /config. Treat the complete Bindery config tree as secret-bearing rather than
-  # trying to scrub fields from a live SQLite database.
+  # Defensive check: Bindery must remain absent even if staging logic changes later.
   $BinderyConfigRoot = Join-Path $StagedConfig "bindery"
   if (Test-Path -LiteralPath $BinderyConfigRoot) {
     Remove-Item -LiteralPath $BinderyConfigRoot -Recurse -Force
