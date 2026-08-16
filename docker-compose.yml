@@ -75,13 +75,13 @@ services:
     environment:
       - BINDERY_PORT=8787
       - BINDERY_LOG_LEVEL=info
-      - BINDERY_LIBRARY_DIR=/books
-      - BINDERY_DOWNLOAD_DIR=/downloads
+      - BINDERY_LIBRARY_DIR=/data/media/books
+      - BINDERY_DOWNLOAD_DIR=/data/downloads
       - BINDERY_TELEMETRY_DISABLED=true
     volumes:
       - ${MEDIA_SERVER_ROOT}/config/bindery:/config
-      - ${MEDIA_SERVER_ROOT}/data/media/books:/books
-      - ${MEDIA_SERVER_ROOT}/data/downloads:/downloads
+      - ${MEDIA_SERVER_ROOT}/data/media/books:/data/media/books
+      - ${MEDIA_SERVER_ROOT}/data/downloads:/data/downloads
     ports:
       - ${APP_BIND_IP}:8787:8787
     networks:
