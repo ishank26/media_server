@@ -83,6 +83,27 @@ services:
       - jellyfin_net
     restart: unless-stopped
 
+  plex:
+    image: plexinc/pms-docker:1.43.3.10861-07dfddaeb@sha256:5bc1d13f48da6366f46aaf2a3ce1a6292897eadc1f8efcbbd7321d30e94f2ed4
+    container_name: plex
+    hostname: plex
+    environment:
+      - TZ=${TZ}
+    volumes:
+      # Plex explicitly warns against Windows-host bind mounts for /config because
+      # its database needs filesystem locking. Keep config/transcode in Docker volumes.
+      - plex_config:/config
+      - plex_transcode:/transcode
+      - ${MEDIA_SERVER_ROOT}/data/media/movies:/data/media/movies:ro
+      - ${MEDIA_SERVER_ROOT}/data/media/tv:/data/media/tv:ro
+    ports:
+      # Primary Plex web/API port only. Additional discovery/DLNA ports are not
+      # published by default; keep the admin endpoint loopback-only unless explicitly changed.
+      - ${PLEX_BIND_IP:-127.0.0.1}:32400:32400
+    networks:
+      - plex_net
+    restart: unless-stopped
+
   radarr:
     image: lscr.io/linuxserver/radarr:latest
     container_name: radarr
@@ -159,11 +180,42 @@ services:
       retries: 3
     restart: unless-stopped
 
+  seerr-plex:
+    image: ghcr.io/seerr-team/seerr:v3.4.1@sha256:f4768de5f616248d723e05891f3345a1402123775d03bf0890dbfedc0831bda1
+    init: true
+    container_name: seerr-plex
+    environment:
+      - TZ=${TZ}
+      - PORT=5055
+      - LOG_LEVEL=info
+    volumes:
+      - ${MEDIA_SERVER_ROOT}/config/seerr-plex:/app/config
+    ports:
+      - ${APP_BIND_IP}:5056:5055
+    networks:
+      - arr_control
+      - plex_net
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:5055/api/v1/settings/public || exit 1"]
+      start_period: 20s
+      timeout: 3s
+      interval: 15s
+      retries: 3
+    restart: unless-stopped
+
 networks:
   # Gluetun needs ordinary Docker egress here to establish the VPN; its firewall remains the kill switch for the shared namespace.
   download_control:
   arr_control:
   jellyfin_net:
-  # SABnzbd is reachable only by Radarr/Sonarr on this internal application network.
+  # Plex is isolated from ARR/download networks; only the Plex-specific Seerr instance joins this network.
+  plex_net:
+  # SABnzbd is reachable only by Radarr/Sonarr on this application network.
   # Its NNTP connection uses ordinary Docker egress with provider TLS; it is not routed through Gluetun.
   usenet_control:
+
+volumes:
+  # Named volumes keep Plex's SQLite/config data on the Docker Linux filesystem,
+  # avoiding the Windows bind-mount file-locking problem documented by Plex.
+  plex_config:
+  plex_transcode:
