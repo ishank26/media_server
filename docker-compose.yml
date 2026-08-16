@@ -89,6 +89,7 @@ services:
     hostname: plex
     environment:
       - TZ=${TZ}
+      - ADVERTISE_IP=http://${PLEX_BIND_IP}:32400/
     volumes:
       # Plex explicitly warns against Windows-host bind mounts for /config because
       # its database needs filesystem locking. Keep config/transcode in Docker volumes.
