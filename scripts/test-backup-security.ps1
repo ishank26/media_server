@@ -32,6 +32,11 @@ try {
     }
   }
 
+  $StagedBinderyPath = Join-Path $TempRoot "config\bindery"
+  if (Test-Path -LiteralPath $StagedBinderyPath) {
+    throw "Sanitized backup contains Bindery's secret-bearing config tree."
+  }
+
   $ForbiddenPatterns = @(
     '^\s*PrivateKey\s*=',
     '^\s*apikey\s*=',
@@ -63,6 +68,7 @@ try {
 
   Write-Host "[PASS] DEFAULT_BACKUP_EXCLUDES_SECRETS"
   Write-Host "[PASS] SABNZBD_SECRET_CONFIG_EXCLUDED"
+  Write-Host "[PASS] BINDERY_SECRET_CONFIG_EXCLUDED"
   Write-Host "[PASS] PLAINTEXT_SECRET_BACKUP_REFUSED"
   exit 0
 }
