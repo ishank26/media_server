@@ -81,6 +81,15 @@ try {
       Remove-Item -Force
   }
 
+  # Bindery stores its SQLite database, application-generated API keys, session
+  # signing material, download-client credentials, and indexer credentials under
+  # /config. Treat the complete Bindery config tree as secret-bearing rather than
+  # trying to scrub fields from a live SQLite database.
+  $BinderyConfigRoot = Join-Path $StagedConfig "bindery"
+  if (Test-Path -LiteralPath $BinderyConfigRoot) {
+    Remove-Item -LiteralPath $BinderyConfigRoot -Recurse -Force
+  }
+
   $TextExtensions = @(".conf", ".ini", ".toml", ".txt", ".xml", ".json", ".yaml", ".yml")
   $ForbiddenPatterns = @(
     '^\s*PrivateKey\s*=',
@@ -106,7 +115,7 @@ try {
   Compress-Archive -Path "$StagedConfig\*" -DestinationPath $ZipPath -Force
 
   Write-Host "Created sanitized config backup: $ZipPath"
-  Write-Host "Excluded WireGuard private material, Gluetun control credentials, qBittorrent WebUI/API credential material, and SABnzbd's secret-bearing sabnzbd.ini."
+  Write-Host "Excluded WireGuard private material, Gluetun control credentials, qBittorrent WebUI/API credential material, SABnzbd's secret-bearing sabnzbd.ini, and Bindery's secret-bearing config tree."
   Write-Host "External secrets under $(Get-MediaServerSecretsRoot) are never included by this command."
 }
 finally {
