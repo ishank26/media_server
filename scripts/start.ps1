@@ -230,6 +230,7 @@ else {
 
 Write-Host "qBittorrent:   http://localhost:$QbitPort"
 Write-Host "SABnzbd:        http://localhost:8081"
+Write-Host "Bindery:        http://localhost:8787"
 Write-Host "Jellyfin:       http://localhost:8096"
 Write-Host "Plex:           http://localhost:32400/web"
 Write-Host "Radarr:         http://localhost:7878"
