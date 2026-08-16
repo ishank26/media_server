@@ -90,48 +90,74 @@ Plex must continue to:
 
 ## 2. Next release objective: book discovery and library workflow
 
-Status: **Planned**
+Status: **Implementation in draft PR #26; Windows validation pending**
+
+Implementation branch:
+
+```text
+feat/book-discovery
+```
+
+Draft PR:
+
+```text
+#26 — Add isolated Bindery book discovery and Usenet acquisition
+```
+
+Selected application:
+
+```text
+Bindery v1.31.0
+```
+
+Current static state:
+
+- [x] Bindery selected after current upstream maintenance/documentation review.
+- [x] Bindery version pinned to `v1.31.0` in the release-candidate Compose file.
+- [x] GitHub `security-static` workflow passes on the current PR #26 implementation head.
+- [x] qBittorrent Compose configuration remains unchanged by PR #26.
+- [ ] Resolve and pin the immutable multi-platform GHCR digest for the exact validated Bindery image before release promotion.
+- [ ] Complete the Windows + Docker Desktop validation gate before PR #26 leaves draft/release-blocked state.
 
 The next release should add a self-hosted book discovery/request workflow without weakening any inherited privacy or containment boundary.
 
 ### Required product behavior
 
-- [ ] Provide a mobile-friendly book discovery/search UI.
-- [ ] Support title, author, and series discovery.
-- [ ] Allow a discovered book to be added to a wanted/acquisition queue.
-- [ ] Import completed books into a canonical final library.
-- [ ] Use `/data/media/books` as the default final book-library path unless a reviewed migration changes it.
-- [ ] Keep `/data/media/movies` and `/data/media/tv` unchanged.
-- [ ] Document the full flow from discovery to completed library import.
-- [ ] Keep acquisition/management separate from optional reading frontends.
+- [ ] Provide a mobile-friendly book discovery/search UI and validate it live.
+- [ ] Support title, author, and series discovery and validate it live.
+- [ ] Allow a discovered book to be added to a wanted/acquisition queue and validate it live.
+- [ ] Import completed books into a canonical final library and validate it live.
+- [x] Use `/data/media/books` as the default final book-library path unless a reviewed migration changes it.
+- [x] Keep `/data/media/movies` and `/data/media/tv` unchanged in the implementation diff.
+- [x] Document the full flow from discovery to completed library import.
+- [x] Keep acquisition/management separate from optional reading frontends.
 
 ### Book application selection
 
-- [ ] Select an actively maintained book-discovery/manager application.
-- [ ] Confirm Docker support and Windows + Docker Desktop compatibility.
-- [ ] Confirm it supports the required metadata/discovery workflow.
-- [ ] Confirm it can use SABnzbd or an equivalent reviewed Usenet workflow.
-- [ ] Review its authentication, API-key, and secret-storage behavior.
-- [ ] Review its backup/restore requirements.
-- [ ] Pin a reviewed image version for release.
-- [ ] Prefer an immutable digest where practical.
-
-Do not treat an application choice as final until its current maintenance status and release documentation have been reviewed.
+- [x] Select an actively maintained book-discovery/manager application: Bindery.
+- [x] Confirm upstream Docker support.
+- [ ] Confirm Windows + Docker Desktop behavior on the integration host.
+- [x] Confirm upstream support for the required metadata/discovery workflow.
+- [x] Confirm upstream SABnzbd/Newznab support.
+- [x] Review authentication, API-key, telemetry, and secret-storage behavior for the planned deployment.
+- [x] Review backup/restore requirements and classify the complete Bindery config tree as secret-bearing.
+- [x] Pin a reviewed application version for the release candidate (`v1.31.0`).
+- [ ] Pin the immutable multi-platform image digest before release promotion.
 
 ---
 
 ## 3. Initial acquisition scope
 
-The first book implementation should use the already-isolated SABnzbd path unless a reviewed design demonstrates a need for torrent acquisition.
+The first book implementation uses the already-isolated SABnzbd path. Torrent acquisition remains out of scope for this release candidate.
 
 ### Required
 
-- [ ] Book acquisition works through SABnzbd.
-- [ ] Provider-facing Usenet traffic uses TLS.
-- [ ] Create a dedicated SABnzbd category such as `books`.
-- [ ] Completed downloads remain under the shared `/data/downloads` tree.
-- [ ] The book manager can import from the shared Docker-visible download path.
-- [ ] Avoid Remote Path Mapping when both services see the same path.
+- [ ] Book acquisition works through SABnzbd in live Windows validation.
+- [ ] Provider-facing Usenet traffic uses TLS during the live book test.
+- [ ] Create and validate a dedicated SABnzbd category named `books`.
+- [x] Configure Bindery and SABnzbd to share the canonical `/data/downloads` container path.
+- [ ] Confirm Bindery imports successfully from the shared Docker-visible download path.
+- [x] Avoid Remote Path Mapping by using the same `/data/downloads` path in both containers.
 
 ### Torrent support
 
@@ -153,15 +179,13 @@ The book service must receive only the Docker-network access required for its fu
 
 ### Required
 
-- [ ] Use a dedicated book acquisition/control network where practical.
-- [ ] Book manager can resolve SABnzbd when Usenet acquisition is enabled.
-- [ ] Book manager cannot resolve Gluetun in the initial Usenet-only design.
-- [ ] Book manager cannot reach qBittorrent through an alternate path.
-- [ ] Book manager cannot resolve Plex unless a real integration requires it.
-- [ ] Book manager cannot resolve Jellyfin unless a real integration requires it.
-- [ ] Plex cannot resolve the book manager unless explicitly required.
-- [ ] Jellyfin cannot resolve the book manager unless explicitly required.
-- [ ] Prowlarr remains off download-client networks unless a separately reviewed requirement changes that design.
+- [x] Add dedicated `book_usenet` acquisition/control network.
+- [x] Configure only Bindery and SABnzbd on `book_usenet`.
+- [x] Keep Bindery off `download_control`, `arr_control`, `plex_net`, and `jellyfin_net`.
+- [x] Keep SABnzbd bounded to `usenet_control` and `book_usenet` in Compose.
+- [x] Add containment checks for Bindery's exact network membership and SABnzbd's bounded network membership.
+- [ ] Prove Bindery/SABnzbd resolution and isolation checks pass on Windows.
+- [x] Keep Prowlarr off download-client/book-acquisition networks; configure Newznab directly in Bindery for this release.
 
 Preferred initial topology:
 
@@ -169,36 +193,37 @@ Preferred initial topology:
 Phone / browser
       |
       v
-Book discovery / manager
+Bindery
       |
-      +--> metadata / indexer services
+      +--> metadata / direct Newznab indexer
       |
-      +--> SABnzbd
+      +--> SABnzbd via book_usenet
               |
               v
         /data/downloads
               |
               v
-       Book importer
+          Bindery
               |
               v
       /data/media/books
 ```
 
-The initial design must remain independent of the qBittorrent/Gluetun namespace.
+The initial design remains independent of the qBittorrent/Gluetun namespace.
 
 ---
 
 ## 5. Storage and permissions
 
-- [ ] Add the host folder corresponding to `/data/media/books` in `scripts/create-folders.ps1`.
-- [ ] Book manager receives only the read/write paths required to import and manage books.
-- [ ] SABnzbd retains read/write access to `/data/downloads`.
-- [ ] SABnzbd does not receive `/data/media/books` unless a reviewed workflow proves it is necessary.
-- [ ] Plex movie/TV mounts remain read-only and unchanged.
-- [ ] Jellyfin movie/TV mounts remain read-only and unchanged.
-- [ ] Plex receives no book mount unless a future explicit requirement adds one.
-- [ ] No media server receives unnecessary access to download staging directories.
+- [x] Add the host folder corresponding to `/data/media/books` in `scripts/create-folders.ps1`.
+- [x] Give Bindery read/write access only to `/config`, `/data/media/books`, and `/data/downloads`.
+- [x] SABnzbd retains read/write access to `/data/downloads`.
+- [x] SABnzbd does not receive `/data/media/books`.
+- [x] Plex movie/TV mounts remain read-only and unchanged.
+- [x] Jellyfin movie/TV mounts remain read-only and unchanged.
+- [x] Plex receives no book mount.
+- [x] Add Docker-inspect containment coverage for Bindery's exact mount set.
+- [ ] Prove the Bindery mounts/import behavior on the Windows integration host.
 
 ---
 
@@ -206,55 +231,60 @@ The initial design must remain independent of the qBittorrent/Gluetun namespace.
 
 All new administration/discovery UIs must be private by default.
 
-- [ ] Bind the book UI to `${APP_BIND_IP}` or an equally restrictive dedicated variable.
-- [ ] Default bind is `127.0.0.1`.
-- [ ] No router port forwarding is added.
-- [ ] No Tailscale Funnel/public exposure is added.
-- [ ] If mobile access is enabled, use deliberate tailnet-only Tailscale Serve configuration.
-- [ ] Document the local URL and port.
-- [ ] Document any optional private mobile URL separately from the local URL.
+- [x] Bind Bindery to `${APP_BIND_IP}:8787`.
+- [x] Inherit the repository default `APP_BIND_IP=127.0.0.1`.
+- [x] Add no router port forwarding.
+- [x] Add no Tailscale Funnel/public exposure.
+- [x] Document optional deliberate tailnet-only Tailscale Serve access after local validation.
+- [x] Document the local URL as `http://localhost:8787`.
 
 ---
 
 ## 7. Secrets and configuration
 
-- [ ] Do not commit provider credentials, API keys, session tokens, account tokens, passwords, or claim tokens.
-- [ ] Do not place secret values in `.env.example`.
-- [ ] Identify all secret-bearing files created by the book application.
-- [ ] Identify all secret-bearing fields stored in otherwise normal configuration files.
-- [ ] If safe field-level scrubbing is unreliable, exclude the whole secret-bearing file from plaintext backups.
-- [ ] Document post-restore reconfiguration for excluded files.
-- [ ] Preserve existing qBittorrent, Gluetun, SABnzbd, and Plex secret boundaries.
-- [ ] Keep Plex named-volume credentials/database state outside the normal plaintext ZIP backup.
+- [x] Do not commit provider credentials, API keys, session tokens, account tokens, passwords, or claim tokens.
+- [x] Do not add secret values to `.env.example`.
+- [x] Treat the complete Bindery `/config` tree as secret-bearing because it can contain SQLite/application/auth/download-client/indexer state.
+- [x] Exclude the complete Bindery config tree rather than attempting unsafe field-level scrubbing.
+- [x] Document Bindery post-restore reconfiguration.
+- [x] Preserve existing qBittorrent, Gluetun, SABnzbd, and Plex secret boundaries in the implementation.
+- [x] Keep Plex named-volume credentials/database state outside the normal plaintext ZIP backup.
 
 ---
 
 ## 8. Backup and restore
 
-- [ ] `scripts/backup-config.ps1` safely handles the new book application's configuration.
-- [ ] Normal backups contain no new provider credentials, API keys, passwords, or tokens.
-- [ ] `scripts/test-backup-security.ps1` includes regression coverage for each new secret-bearing file or pattern.
-- [ ] Restore documentation covers the book application.
-- [ ] Restore documentation lists settings/credentials that must be entered manually after restore.
-- [ ] Restore behavior is tested on Windows.
-- [ ] No change weakens existing qBittorrent, Gluetun, SABnzbd, or Plex backup-security guarantees.
+- [x] Update `scripts/backup-config.ps1` so `config\bindery` is never staged into the normal plaintext backup.
+- [x] Keep a defensive post-staging check that removes Bindery config if future staging logic regresses.
+- [x] Extend `scripts/test-backup-security.ps1` to reject a backup containing `config\bindery`.
+- [x] Add `[PASS] BINDERY_SECRET_CONFIG_EXCLUDED` evidence on successful testing.
+- [x] Update restore documentation for Bindery's excluded configuration and local reconfiguration requirements.
+- [ ] Run `scripts/test-backup-security.ps1` successfully on Windows.
+- [ ] Confirm a generated sanitized archive contains no Bindery config or new secrets.
+- [ ] Validate restore behavior on Windows.
 
 ---
 
 ## 9. Containment tests
 
-Extend `scripts/test-containment.ps1` with book-specific checks.
+PR #26 extends `scripts/test-containment.ps1` with book-specific structural and DNS-isolation checks. Bindery is distroless/no-shell, so its own network and mount boundaries are verified with `docker inspect`; actual write/import ability is proven end-to-end.
 
-Minimum expected checks for the initial SABnzbd-backed design:
+Book-specific checks implemented:
 
-- [ ] `BOOK_APP_CAN_RESOLVE_SABNZBD`
-- [ ] `BOOK_APP_CANNOT_RESOLVE_GLUETUN`
-- [ ] `BOOK_APP_CANNOT_RESOLVE_PLEX`
-- [ ] `BOOK_APP_CANNOT_RESOLVE_JELLYFIN`
-- [ ] `BOOK_LIBRARY_RW`
-- [ ] `SAB_BOOK_LIBRARY_ABSENT` or equivalent proof that SABnzbd does not receive unnecessary final-library access
+- [x] `SAB_BOOK_LIBRARY_ABSENT`
+- [x] `SAB_NETWORKS_BOUNDED`
+- [x] `BINDERY_EXACT_NETWORK_ISOLATION`
+- [x] `BINDERY_REQUIRED_MOUNTS_RW`
+- [x] `SAB_CAN_RESOLVE_BINDERY`
+- [x] `PROWLARR_CANNOT_RESOLVE_BINDERY`
+- [x] `SEERR_CANNOT_RESOLVE_BINDERY`
+- [x] `SEERR_PLEX_CANNOT_RESOLVE_BINDERY`
+- [x] `PLEX_CANNOT_RESOLVE_BINDERY`
+- [x] `JELLYFIN_CANNOT_RESOLVE_BINDERY`
 
-If the selected application needs different connectivity, rename or adapt the checks while preserving least privilege.
+Runtime requirement:
+
+- [ ] All new book-specific containment checks pass on the Windows integration host.
 
 Existing containment/privacy checks must continue to pass, including:
 
@@ -299,12 +329,15 @@ Run the release candidate on the Windows + Docker Desktop integration host.
 
 ### Book workflow
 
+- [ ] Bindery opens at `http://localhost:8787` and first-run admin setup succeeds.
 - [ ] Book discovery/search returns expected metadata.
 - [ ] A test book can be placed in the wanted queue.
-- [ ] An authorized test item can be sent to SABnzbd.
+- [ ] Bindery can test the SABnzbd client at `http://sabnzbd:8080`.
+- [ ] A compatible Newznab book indexer can be tested in Bindery.
+- [ ] An authorized test item can be sent to SABnzbd with category `books`.
 - [ ] SABnzbd completes the test item using provider TLS.
-- [ ] The book application imports it into `/data/media/books`.
-- [ ] Imported content is visible in the book application's library.
+- [ ] Bindery imports it into `/data/media/books`.
+- [ ] Imported content is visible in Bindery's library.
 - [ ] Cleanup behavior does not remove unrelated downloads or media.
 - [ ] No book operation weakens or bypasses the qBittorrent privacy design.
 
@@ -312,32 +345,32 @@ Run the release candidate on the Windows + Docker Desktop integration host.
 
 ## 11. Documentation
 
-- [ ] Update `README.md` architecture diagram.
-- [ ] Update the README service/URL table.
-- [ ] Add a dedicated book discovery/setup document.
-- [ ] Document the selected book application and pinned version.
-- [ ] Document its local URL/port.
-- [ ] Document Docker networks.
-- [ ] Document `/data/media/books`.
-- [ ] Document download/import paths.
-- [ ] Document the SABnzbd `books` category.
-- [ ] Document metadata/indexer setup without credentials.
-- [ ] Document backup and restore behavior.
-- [ ] Document containment tests and expected PASS results.
-- [ ] Document tailnet-only mobile access if enabled.
-- [ ] State that the workflow is for content the user is authorized to access and store.
+- [x] Update `README.md` architecture diagram.
+- [x] Update the README service/URL table.
+- [x] Add `docs/books.md` with the dedicated Bindery discovery/acquisition setup.
+- [x] Document Bindery `v1.31.0` as the release-candidate version.
+- [x] Document local URL/port `http://localhost:8787`.
+- [x] Document `book_usenet` and the isolation rationale.
+- [x] Document `/data/media/books`.
+- [x] Document the shared `/data/downloads` import path.
+- [x] Document the SABnzbd `books` category.
+- [x] Document direct Newznab setup without credentials.
+- [x] Document backup and restore behavior.
+- [x] Document containment tests and expected PASS results.
+- [x] Document optional tailnet-only mobile access after local validation.
+- [x] State that the workflow is for content the user is authorized to access and store.
 
 ---
 
 ## 12. Dependency and upgrade policy
 
-- [ ] Use official or well-established container images.
-- [ ] Avoid unconstrained `latest` tags for release promotion.
-- [ ] Pin reviewed application versions.
-- [ ] Prefer immutable image digests where practical.
-- [ ] Review upstream release notes before promotion.
-- [ ] Document upgrade procedure for the new book service.
-- [ ] Re-run privacy, containment, and backup-security validation after relevant image upgrades.
+- [x] Use the established upstream Bindery GHCR image.
+- [x] Avoid an unconstrained `latest` tag for release promotion.
+- [x] Pin the release candidate to `v1.31.0`.
+- [ ] Pin the reviewed immutable multi-platform digest for `v1.31.0`.
+- [x] Review current upstream release/documentation for the selected release candidate.
+- [x] Document that future upgrades require version/digest review and revalidation.
+- [ ] Re-run privacy, containment, backup-security, and book E2E validation after the final image digest is pinned.
 
 ---
 
@@ -357,27 +390,30 @@ The next release must not ship while any of these statements is true:
 - [ ] A required containment test fails.
 - [ ] A required backup-security test fails.
 - [ ] The Windows privacy gate fails.
+- [x] Bindery's immutable multi-platform image digest is not yet pinned. **Current release blocker.**
+- [x] PR #26 has not yet completed its Windows integration validation. **Current release blocker.**
 
-Any checked item in this section is a release blocker and must be resolved before shipping.
+Any checked item in this section is a release blocker and must be resolved before shipping. Uncheck a blocker only after evidence demonstrates that the condition is no longer true.
 
 ---
 
 ## 14. Release completion checklist
 
 - [x] PR #25 merged into `main` and established as the inherited baseline.
-- [ ] Book feature implemented on a separate reviewed branch/PR.
-- [ ] Book application selection and security review completed.
+- [x] Book feature implemented on separate branch `feat/book-discovery` in draft PR #26.
+- [x] Bindery selected and preliminary security/backup architecture reviewed.
+- [x] Static repository security workflow passes on the current PR #26 implementation head.
+- [ ] Immutable Bindery image digest resolved, reviewed, and pinned.
 - [ ] Compose config validated on Windows.
 - [ ] Privacy gate passed.
 - [ ] All containment tests passed.
 - [ ] Backup-security tests passed.
 - [ ] Existing Plex/Jellyfin/Seerr/SABnzbd workflows regression-tested.
 - [ ] End-to-end book discovery/acquisition/import validated.
-- [ ] Documentation updated.
-- [ ] Secrets review completed.
-- [ ] Image versions/digests reviewed and pinned.
-- [ ] Rollback path documented.
-- [ ] Final PR review completed.
+- [x] Implementation documentation updated in PR #26.
+- [x] Bindery secret-storage and plaintext-backup handling reviewed.
+- [ ] Rollback path validated/documented for the final release candidate.
+- [ ] Final PR review completed after live evidence is recorded.
 - [ ] Release notes prepared.
 
 ---
@@ -390,3 +426,5 @@ Append a row whenever release scope, validation state, or a security requirement
 | --- | --- | --- |
 | 2026-08-16 | Initial next-release requirements created | Capture the PR #25 baseline and planned book discovery work in one source of truth |
 | 2026-08-16 | PR #25 marked merged and moved to inherited baseline | PR #25 merged into `main`; next release must preserve and regression-test its security properties |
+| 2026-08-16 | Bindery v1.31.0 selected and draft PR #26 opened | Implement the book-discovery/SABnzbd workflow while preserving qBittorrent/Gluetun and media-server isolation |
+| 2026-08-16 | Added explicit Bindery/SAB network, mount, and backup-security requirements | Keep book acquisition least-privilege and make Windows validation evidence release-blocking |
