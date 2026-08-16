@@ -13,6 +13,7 @@ $Folders = @(
   "$Root\config\radarr",
   "$Root\config\sonarr",
   "$Root\config\prowlarr",
+  "$Root\config\seerr",
   "$Root\data\media\movies",
   "$Root\data\media\tv",
   "$Root\data\downloads\incomplete",
