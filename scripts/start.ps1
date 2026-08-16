@@ -25,9 +25,6 @@ function Wait-ContainerHealth {
 
   $Deadline = (Get-Date).AddSeconds($TimeoutSec)
   do {
-    # Capture docker's native exit code immediately. In Windows PowerShell, reading
-    # $LASTEXITCODE after piping native output through a PowerShell cmdlet can observe
-    # stale state and make an already-healthy container wait until timeout.
     $InspectOutput = @(& $Docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' $ContainerName 2>$null)
     $InspectExit = $LASTEXITCODE
     $Health = $InspectOutput | Select-Object -First 1
@@ -87,10 +84,6 @@ function Invoke-RepositoryPowerShell {
     throw "Could not locate a PowerShell executable under PSHOME."
   }
 
-  # Stream child-script output to the console without allowing it to become part
-  # of this function's return value. Otherwise assigning this function's result
-  # captures both stdout and the numeric exit code, causing successful scripts
-  # that print status messages to be misclassified as failures.
   & $Executable -NoProfile -ExecutionPolicy Bypass -File $ScriptPath | Out-Host
   $ChildExit = $LASTEXITCODE
   return [int]$ChildExit
@@ -238,3 +231,5 @@ Write-Host "Sonarr:         http://localhost:8989"
 Write-Host "Prowlarr:       http://localhost:9696"
 Write-Host "Seerr-Jellyfin: http://localhost:5055"
 Write-Host "Seerr-Plex:     http://localhost:5056"
+Write-Host "Homepage:       http://localhost:3000"
+Write-Host "Uptime Kuma:    http://localhost:3001"
