@@ -64,6 +64,28 @@ services:
       - ${APP_BIND_IP}:8081:8080
     networks:
       - usenet_control
+      - book_usenet
+    restart: unless-stopped
+
+  bindery:
+    # Version-pinned release candidate. Resolve and review the immutable multi-arch
+    # digest before release promotion; do not replace this with an unconstrained latest tag.
+    image: ghcr.io/vavallee/bindery:v1.31.0
+    container_name: bindery
+    environment:
+      - BINDERY_PORT=8787
+      - BINDERY_LOG_LEVEL=info
+      - BINDERY_LIBRARY_DIR=/books
+      - BINDERY_DOWNLOAD_DIR=/downloads
+      - BINDERY_TELEMETRY_DISABLED=true
+    volumes:
+      - ${MEDIA_SERVER_ROOT}/config/bindery:/config
+      - ${MEDIA_SERVER_ROOT}/data/media/books:/books
+      - ${MEDIA_SERVER_ROOT}/data/downloads:/downloads
+    ports:
+      - ${APP_BIND_IP}:8787:8787
+    networks:
+      - book_usenet
     restart: unless-stopped
 
   jellyfin:
@@ -214,6 +236,9 @@ networks:
   # SABnzbd is reachable only by Radarr/Sonarr on this application network.
   # Its NNTP connection uses ordinary Docker egress with provider TLS; it is not routed through Gluetun.
   usenet_control:
+  # Bindery and SABnzbd share only this dedicated book-acquisition network.
+  # Bindery is intentionally absent from Gluetun/qBittorrent, ARR, Plex, and Jellyfin networks.
+  book_usenet:
 
 volumes:
   # Named volumes keep Plex's SQLite/config data on the Docker Linux filesystem,
