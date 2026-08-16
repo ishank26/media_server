@@ -139,13 +139,12 @@ function Test-TunnelInterfacePresent {
 }
 
 function Test-IPv6DisabledRuntime {
-  # Avoid shell quote-escaping that Windows PowerShell can pass differently to
-  # docker.exe. Read the values directly and compare the captured output.
-  $Sysctl = Invoke-DockerCaptured -Arguments @(
-    "exec", "gluetun", "sh", "-c",
-    'printf "%s %s" "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6)" "$(cat /proc/sys/net/ipv6/conf/default/disable_ipv6)"'
-  )
-  if ($Sysctl.ExitCode -ne 0 -or $Sysctl.Output.Trim() -ne "1 1") {
+  # Read each sysctl directly instead of routing shell substitutions through
+  # docker.exe. This avoids Windows PowerShell/native quoting differences.
+  $All = Invoke-DockerCaptured -Arguments @("exec", "gluetun", "cat", "/proc/sys/net/ipv6/conf/all/disable_ipv6")
+  $Default = Invoke-DockerCaptured -Arguments @("exec", "gluetun", "cat", "/proc/sys/net/ipv6/conf/default/disable_ipv6")
+  if ($All.ExitCode -ne 0 -or $Default.ExitCode -ne 0 -or
+      $All.Output.Trim() -ne "1" -or $Default.Output.Trim() -ne "1") {
     return $false
   }
 
