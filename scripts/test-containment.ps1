@@ -72,6 +72,21 @@ Invoke-ContainmentCheck "PROWLARR_CANNOT_RESOLVE_GLUETUN" {
   return ($LASTEXITCODE -ne 0)
 }
 
+Invoke-ContainmentCheck "SEERR_CAN_RESOLVE_REQUIRED_APPS" {
+  & $Docker exec seerr getent hosts jellyfin 2>$null | Out-Null
+  $JellyfinOk = ($LASTEXITCODE -eq 0)
+  & $Docker exec seerr getent hosts radarr 2>$null | Out-Null
+  $RadarrOk = ($LASTEXITCODE -eq 0)
+  & $Docker exec seerr getent hosts sonarr 2>$null | Out-Null
+  $SonarrOk = ($LASTEXITCODE -eq 0)
+  return ($JellyfinOk -and $RadarrOk -and $SonarrOk)
+}
+
+Invoke-ContainmentCheck "SEERR_CANNOT_RESOLVE_GLUETUN" {
+  & $Docker exec seerr getent hosts gluetun 2>$null | Out-Null
+  return ($LASTEXITCODE -ne 0)
+}
+
 Invoke-ContainmentCheck "JELLYFIN_ISOLATED_FROM_ARR" {
   & $Docker exec jellyfin getent hosts radarr 2>$null | Out-Null
   $RadarrVisible = ($LASTEXITCODE -eq 0)
