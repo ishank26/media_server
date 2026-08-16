@@ -72,7 +72,7 @@ Invoke-ContainmentCheck "SAB_FINAL_MEDIA_ABSENT" {
 }
 
 Invoke-ContainmentCheck "SAB_BOOK_LIBRARY_ABSENT" {
-  & $Docker exec sabnzbd sh -c 'test ! -e /books && test ! -e /data/media/books' 2>$null
+  & $Docker exec sabnzbd sh -c 'test ! -e /data/media/books' 2>$null
   return ($LASTEXITCODE -eq 0)
 }
 
@@ -101,7 +101,7 @@ Invoke-ContainmentCheck "BINDERY_EXACT_NETWORK_ISOLATION" {
 
 Invoke-ContainmentCheck "BINDERY_REQUIRED_MOUNTS_RW" {
   $Mounts = @(Get-ContainerMounts -ContainerName "bindery")
-  $Required = @('/config', '/books', '/downloads')
+  $Required = @('/config', '/data/media/books', '/data/downloads')
   foreach ($Destination in $Required) {
     $Mount = $Mounts | Where-Object { $_.Destination -eq $Destination } | Select-Object -First 1
     if (-not $Mount -or -not [bool]$Mount.RW) {
