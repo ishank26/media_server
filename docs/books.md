@@ -26,6 +26,15 @@ Bindery :8787
           |
           v
  /data/media/books
+
+Public-domain discovery lane
+  Project Gutenberg / Standard Ebooks
+          |
+          v
+ authorized EPUB/download
+          |
+          v
+ /data/media/books
 ```
 
 Important boundaries:
@@ -133,9 +142,35 @@ Do not add Bindery to `arr_control` or add Prowlarr to `book_usenet` merely to r
 
 Store any indexer credentials only through Bindery's local configuration UI.
 
+## Public-domain and authorized free-book lane
+
+The same release also supports a separate, explicitly legal discovery lane for books that a source offers for authorized download. Initial sources are:
+
+- Project Gutenberg for public-domain works;
+- Standard Ebooks for carefully produced public-domain editions.
+
+This lane does **not** add another Docker download service or network. Discovery/download remains user-initiated through the source's official site unless a future reviewed integration uses an official API/feed with clear redistribution/download rights.
+
+For an authorized EPUB or other supported file obtained from one of these sources:
+
+1. verify the source page identifies the work/edition as available for legal download in your jurisdiction;
+2. download the desired edition from the source's official download page;
+3. place/import the file into `/data/media/books` using the normal Bindery library/import workflow;
+4. keep source/provenance metadata where practical so the origin of the edition can be identified later.
+
+Do not add scrapers, mirrors, bypasses, or integrations for shadow libraries or sources that do not clearly authorize distribution. LibGen-style acquisition is outside this release scope.
+
+Public-domain discovery must not introduce:
+
+- qBittorrent connectivity;
+- Gluetun connectivity;
+- additional SABnzbd permissions;
+- public exposure of Bindery;
+- credentials committed to the repository.
+
 ## Initial acquisition policy
 
-The first book release is intentionally **Usenet-only**.
+The automated acquisition path for the first book release is intentionally **Usenet-only**.
 
 Do not configure:
 
@@ -145,6 +180,8 @@ Do not configure:
 - an alternate direct qBittorrent route.
 
 Torrent support can be evaluated later, but it must preserve the existing qBittorrent/Gluetun fail-closed architecture and receive its own privacy/containment review.
+
+The public-domain lane above is a separate authorized/manual import path and does not change this automated-acquisition rule.
 
 ## End-to-end validation
 
@@ -160,6 +197,8 @@ Use a legal/authorized test item and validate this complete flow:
 8. Confirm the book appears as imported/downloaded in Bindery.
 9. Confirm unrelated downloads and existing movie/TV media are unchanged.
 
+Also validate the public-domain lane with one public-domain title from Project Gutenberg or Standard Ebooks: download an offered edition from the official source, import it into `/data/media/books`, confirm Bindery recognizes the library item, and confirm no download-network permissions changed.
+
 ## Containment validation
 
 Run:
@@ -172,6 +211,7 @@ Book-specific evidence includes:
 
 ```text
 [PASS] SAB_BOOK_LIBRARY_ABSENT
+[PASS] SAB_NETWORKS_BOUNDED
 [PASS] BINDERY_EXACT_NETWORK_ISOLATION
 [PASS] BINDERY_REQUIRED_MOUNTS_RW
 [PASS] SAB_CAN_RESOLVE_BINDERY
@@ -221,6 +261,7 @@ Review the existing Serve configuration first so adding Bindery does not acciden
 Not required for this initial book release:
 
 - torrent acquisition;
+- automated scraping/downloading from public-domain websites (manual official-source import is included now);
 - a dedicated ebook reading frontend such as Kavita;
 - audiobook storage and Audiobookshelf;
 - OPDS/mobile-reader rollout;
