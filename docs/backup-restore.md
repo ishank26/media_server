@@ -12,6 +12,8 @@ C:\MediaServer\secrets\   # credentials and API keys; never in normal ZIP backup
 C:\MediaServer\data\      # downloads and media; not handled by this config backup
 ```
 
+Plex is intentionally different on Windows: its live `/config` and `/transcode` paths use Docker named volumes (`plex_config` and `plex_transcode`) rather than `C:\MediaServer\config`. Plex's official Docker guidance warns against a Windows-host bind mount for its database because the underlying filesystem path may not provide the file-locking semantics Plex expects.
+
 The full WireGuard profile at `config\gluetun\wireguard\wg0.conf` is treated as secret-bearing because it contains the private key even though it lives under `config` for Gluetun compatibility.
 
 SABnzbd's `sabnzbd.ini` is also treated as secret-bearing because it can contain NNTP provider credentials and SAB API keys.
@@ -44,7 +46,19 @@ A normal archive must not contain:
 - qBittorrent WebUI/API password material detected by the backup safety checks;
 - SABnzbd's `sabnzbd.ini` containing NNTP credentials/API keys.
 
+The archive also does not contain Plex's `plex_config` or `plex_transcode` Docker named volumes because they are outside `C:\MediaServer\config`.
+
 If the safety scan finds secret-bearing content that the script cannot safely exclude, the backup fails instead of creating an archive.
+
+## Plex named-volume backup boundary
+
+Treat `plex_config` as a separate backup class. It can contain Plex account/server tokens and the live Plex database, so do not copy it into an ordinary plaintext ZIP.
+
+`docker compose down` preserves named volumes. **Do not use `docker compose down -v` unless you intentionally want to delete Plex configuration/database state.**
+
+If Plex disaster recovery is required, back up the named volume using a separately reviewed encrypted/protected process appropriate for Docker Desktop. The repository's normal `backup-config.ps1` intentionally does not automate a plaintext export of this volume.
+
+`plex_transcode` is temporary working data and ordinarily does not need disaster-recovery backup.
 
 ## Secret-inclusive backups
 
@@ -54,7 +68,7 @@ If the safety scan finds secret-bearing content that the script cannot safely ex
 .\scripts\backup-config.ps1 -IncludeSecrets
 ```
 
-This must fail. If disaster-recovery policy requires retaining `C:\MediaServer\secrets`, the WireGuard profile, or SABnzbd provider credentials, copy them only into a separately verified encrypted/protected destination using your organization's approved mechanism. Do not add an unencrypted exception to this script.
+This must fail. If disaster-recovery policy requires retaining `C:\MediaServer\secrets`, the WireGuard profile, SABnzbd provider credentials, or Plex configuration, copy them only into a separately verified encrypted/protected destination using your organization's approved mechanism. Do not add an unencrypted exception to this script.
 
 ## Restore from a sanitized backup
 
@@ -71,12 +85,13 @@ The restore script:
 3. extracts the sanitized backup into `C:\MediaServer\config`;
 4. leaves the stack stopped for review.
 
-A sanitized restore intentionally does **not** restore VPN/private-control credentials or SABnzbd's credential-bearing INI. Before normal startup:
+A sanitized restore intentionally does **not** restore VPN/private-control credentials, SABnzbd's credential-bearing INI, or the Plex named-volume database. Before normal startup:
 
 1. re-import or regenerate a dedicated WireGuard profile with `scripts/import-wireguard-config.ps1`;
 2. recreate the qBittorrent protected credential with `scripts/save-qbittorrent-credential.ps1` when needed;
 3. recreate any Gluetun least-privilege control API credentials used by privacy verification or optional port synchronization;
-4. reconfigure SABnzbd locally, including NNTP provider credentials, folders, categories, and its API integrations.
+4. reconfigure SABnzbd locally, including NNTP provider credentials, folders, categories, and its API integrations;
+5. separately restore/reclaim Plex if its named volume was not retained.
 
 Then start through the repository's normal startup path.
 
@@ -96,7 +111,7 @@ The preferred full WireGuard import keeps the VPN private key out of `.env`. Tre
 
 ## How often to back up
 
-Create a sanitized config backup after meaningful application configuration changes and before storage/host migrations or major upgrades. The backup does not replace a separate media-library backup strategy.
+Create a sanitized config backup after meaningful application configuration changes and before storage/host migrations or major upgrades. The backup does not replace a separate media-library or Plex named-volume backup strategy.
 
 ## Validation
 
