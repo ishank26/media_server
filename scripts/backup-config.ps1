@@ -58,6 +58,17 @@ try {
       }
       Set-Content -LiteralPath $QbitConfig.FullName -Value $Sanitized
     }
+
+    # qBittorrent creates an ipc-socket while it is running. On Docker Desktop
+    # bind mounts this can appear in the Windows staging tree as a non-readable
+    # special file, which Compress-Archive cannot open. It is ephemeral runtime
+    # state, not restorable configuration, so explicitly remove only this known
+    # runtime artifact rather than silently skipping arbitrary unreadable files.
+    $RuntimeArtifacts = @(Get-ChildItem -LiteralPath $QbitConfigRoot -Recurse -Force -ErrorAction SilentlyContinue |
+      Where-Object { $_.Name -eq "ipc-socket" })
+    foreach ($RuntimeArtifact in $RuntimeArtifacts) {
+      Remove-Item -LiteralPath $RuntimeArtifact.FullName -Force -ErrorAction Stop
+    }
   }
 
   $TextExtensions = @(".conf", ".ini", ".toml", ".txt", ".xml", ".json", ".yaml", ".yml")
