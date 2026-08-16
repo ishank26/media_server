@@ -9,6 +9,7 @@ $Folders = @(
   "$Root\config\gluetun",
   "$Root\config\gluetun\wireguard",
   "$Root\config\qbittorrent",
+  "$Root\config\sabnzbd",
   "$Root\config\jellyfin",
   "$Root\config\radarr",
   "$Root\config\sonarr",
