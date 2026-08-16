@@ -47,5 +47,7 @@ else {
   Write-Warning "icacls.exe was not found; verify restrictive ACLs manually on $SecretRoot before storing credentials."
 }
 
+& "$PSScriptRoot\setup-monitoring.ps1"
+
 Write-Host "Created media server folders under $Root"
 Write-Host "Local secrets root: $SecretRoot"
