@@ -17,6 +17,7 @@ $Folders = @(
   "$Root\config\prowlarr",
   "$Root\config\seerr",
   "$Root\config\seerr-plex",
+  "$Root\config\homepage",
   "$Root\data\media\movies",
   "$Root\data\media\tv",
   "$Root\data\media\books",
@@ -25,7 +26,8 @@ $Folders = @(
   "$Root\backups",
   $SecretRoot,
   "$SecretRoot\qbittorrent",
-  "$SecretRoot\gluetun"
+  "$SecretRoot\gluetun",
+  "$SecretRoot\homepage"
 )
 
 foreach ($Folder in $Folders) {
