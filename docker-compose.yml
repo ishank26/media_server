@@ -64,6 +64,28 @@ services:
       - ${APP_BIND_IP}:8081:8080
     networks:
       - usenet_control
+      - book_usenet
+    restart: unless-stopped
+
+  bindery:
+    # Version-pinned release candidate. Resolve and review the immutable multi-arch
+    # digest before release promotion; do not replace this with an unconstrained latest tag.
+    image: ghcr.io/vavallee/bindery:v1.31.0
+    container_name: bindery
+    environment:
+      - BINDERY_PORT=8787
+      - BINDERY_LOG_LEVEL=info
+      - BINDERY_LIBRARY_DIR=/data/media/books
+      - BINDERY_DOWNLOAD_DIR=/data/downloads
+      - BINDERY_TELEMETRY_DISABLED=true
+    volumes:
+      - ${MEDIA_SERVER_ROOT}/config/bindery:/config
+      - ${MEDIA_SERVER_ROOT}/data/media/books:/data/media/books
+      - ${MEDIA_SERVER_ROOT}/data/downloads:/data/downloads
+    ports:
+      - ${APP_BIND_IP}:8787:8787
+    networks:
+      - book_usenet
     restart: unless-stopped
 
   jellyfin:
@@ -204,6 +226,55 @@ services:
       retries: 3
     restart: unless-stopped
 
+  homepage:
+    image: ghcr.io/gethomepage/homepage:v2.0.0
+    container_name: homepage
+    environment:
+      - TZ=${TZ}
+      - HOMEPAGE_ALLOWED_HOSTS=localhost:3000,127.0.0.1:3000
+      - HOMEPAGE_FILE_QBITTORRENT_KEY=/run/media-server-secrets/homepage/qbittorrent-api-key
+      - HOMEPAGE_FILE_SABNZBD_KEY=/run/media-server-secrets/homepage/sabnzbd-api-key
+      - HOMEPAGE_FILE_RADARR_KEY=/run/media-server-secrets/homepage/radarr-api-key
+      - HOMEPAGE_FILE_SONARR_KEY=/run/media-server-secrets/homepage/sonarr-api-key
+      - LOG_TARGETS=stdout
+    volumes:
+      - ${MEDIA_SERVER_ROOT}/config/homepage:/app/config
+      - ${MEDIA_SERVER_ROOT}/secrets/homepage:/run/media-server-secrets/homepage:ro
+      # Read-only data-tree mount is only for capacity reporting; config/secrets are not exposed.
+      - ${MEDIA_SERVER_ROOT}/data:/media-data:ro
+    ports:
+      - ${APP_BIND_IP}:3000:3000
+    # Monitoring is intentionally a broad read plane. It has API reachability but no Docker socket
+    # and no writable media/download mounts. Keep this UI private and protect its API-key files.
+    networks:
+      - monitoring_net
+      - download_control
+      - arr_control
+      - usenet_control
+      - book_usenet
+      - jellyfin_net
+      - plex_net
+    restart: unless-stopped
+
+  uptime-kuma:
+    image: louislam/uptime-kuma:2.5.0
+    container_name: uptime-kuma
+    volumes:
+      # Keep Kuma's SQLite/auth/notification state on Docker's Linux filesystem on Windows.
+      - uptime_kuma_data:/app/data
+    ports:
+      - ${APP_BIND_IP}:3001:3001
+    # HTTP/TCP service monitoring only. Deliberately no docker.sock mount.
+    networks:
+      - monitoring_net
+      - download_control
+      - arr_control
+      - usenet_control
+      - book_usenet
+      - jellyfin_net
+      - plex_net
+    restart: unless-stopped
+
 networks:
   # Gluetun needs ordinary Docker egress here to establish the VPN; its firewall remains the kill switch for the shared namespace.
   download_control:
@@ -211,12 +282,20 @@ networks:
   jellyfin_net:
   # Plex is isolated from ARR/download networks; only the Plex-specific Seerr instance joins this network.
   plex_net:
-  # SABnzbd is reachable only by Radarr/Sonarr on this application network.
-  # Its NNTP connection uses ordinary Docker egress with provider TLS; it is not routed through Gluetun.
+  # SABnzbd joins this network for Radarr/Sonarr control; Bindery reaches SABnzbd separately through book_usenet.
+  # Provider NNTP uses ordinary Docker egress with TLS; SABnzbd is not routed through Gluetun.
   usenet_control:
+  # Bindery and SABnzbd share only this dedicated book-acquisition network.
+  # Bindery is intentionally absent from Gluetun/qBittorrent, ARR, Plex, and Jellyfin networks.
+  book_usenet:
+  # Dashboard/availability tools share this management network but reach monitored apps through
+  # their existing application networks. Do not attach application services here just for monitoring.
+  monitoring_net:
 
 volumes:
   # Named volumes keep Plex's SQLite/config data on the Docker Linux filesystem,
   # avoiding the Windows bind-mount file-locking problem documented by Plex.
   plex_config:
   plex_transcode:
+  # Uptime Kuma also stores SQLite state and should not use a Windows bind mount for /app/data.
+  uptime_kuma_data:

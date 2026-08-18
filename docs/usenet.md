@@ -1,12 +1,13 @@
 # Usenet with SABnzbd
 
-This stack supports a separate Usenet download path alongside qBittorrent.
+This stack supports separate Usenet download paths alongside qBittorrent.
 
 Use it only for content you are authorized to access and store.
 
 ## Architecture
 
 ```text
+Movies / TV
 Seerr
   -> Radarr / Sonarr
   -> Prowlarr / Newznab indexer
@@ -14,10 +15,24 @@ Seerr
   -> Usenet provider over TLS
   -> /data/downloads
   -> Radarr / Sonarr import
-  -> Jellyfin
+  -> Jellyfin / Plex
+
+Books
+Bindery
+  -> directly configured Newznab book indexer
+  -> SABnzbd
+  -> Usenet provider over TLS
+  -> /data/downloads
+  -> Bindery import
+  -> /data/media/books
 ```
 
-SABnzbd is isolated on the `usenet_control` Docker network with Radarr and Sonarr. Prowlarr and Seerr do not need direct access to SABnzbd.
+SABnzbd joins two narrowly scoped Docker networks:
+
+- `usenet_control` with Radarr and Sonarr;
+- `book_usenet` with Bindery.
+
+Prowlarr and both Seerr instances do not need direct access to SABnzbd. Bindery does not join `usenet_control`; it reaches SABnzbd only through `book_usenet`.
 
 The SABnzbd Web UI is loopback-bound by the repository default at:
 
@@ -25,7 +40,7 @@ The SABnzbd Web UI is loopback-bound by the repository default at:
 http://localhost:8081
 ```
 
-Inside Docker, Radarr and Sonarr reach it at:
+Inside Docker, Radarr, Sonarr, and Bindery reach it at:
 
 ```text
 http://sabnzbd:8080
@@ -33,9 +48,11 @@ http://sabnzbd:8080
 
 ## Network/privacy boundary
 
-qBittorrent remains fail-closed through Gluetun. SABnzbd is intentionally **not** placed in the Gluetun network namespace in this initial integration because qBittorrent already owns port 8080 there and sharing the namespace would couple the two clients.
+qBittorrent remains fail-closed through Gluetun. SABnzbd is intentionally **not** placed in the Gluetun network namespace because that would couple the two clients and weaken the current isolation model.
 
 SABnzbd therefore uses ordinary Docker egress. Configure the Usenet provider connection with TLS/SSL. If policy requires the Usenet connection itself to traverse a VPN, use a separate reviewed design rather than weakening or overloading the qBittorrent/Gluetun namespace.
+
+The initial Bindery book workflow is Usenet-only. Do not configure Bindery to reach qBittorrent or Gluetun as part of this release.
 
 ## First startup
 
@@ -77,9 +94,9 @@ Password:    your UsenetServer password
 Connections: 10-15 initially; never exceed your account limit
 ```
 
-UsenetServer documents SSL ports 563, 443, and 8080 and currently supports up to 20 simultaneous connections. Start below the maximum and increase only if useful.
+UsenetServer documents SSL ports 563, 443, and 8080 and supports multiple simultaneous connections. Start below your account maximum and increase only if useful.
 
-Do not put the UsenetServer username/password into Prowlarr, Radarr, Sonarr, Seerr, Git, `.env`, issues, screenshots, or chat.
+Do not put the UsenetServer username/password into Prowlarr, Bindery, Radarr, Sonarr, Seerr, Git, `.env`, issues, screenshots, or chat.
 
 ## SABnzbd folders
 
@@ -90,7 +107,7 @@ Temporary Download Folder: /data/downloads/incomplete
 Completed Download Folder: /data/downloads/complete
 ```
 
-Because SABnzbd, Radarr, and Sonarr all see the same `/data/downloads` path, do not add Remote Path Mappings for this Docker deployment.
+SABnzbd, Radarr, Sonarr, and Bindery all see the same `/data/downloads` path in this repository. Do not add Remote Path Mappings for this Docker deployment.
 
 ## SABnzbd categories
 
@@ -99,9 +116,10 @@ Create these categories in SABnzbd:
 ```text
 radarr
 sonarr
+books
 ```
 
-The category folders can remain blank so completed jobs remain under the configured Completed Download Folder and the *Arr application handles the final library import.
+The category folders can remain blank so completed jobs stay under the configured Completed Download Folder. Radarr, Sonarr, or Bindery then performs the final library import for its own media type.
 
 ## SABnzbd API key
 
@@ -111,7 +129,7 @@ Find the SABnzbd API key under:
 Config -> General -> Security
 ```
 
-Do not share the key. Radarr and Sonarr need it to manage their own jobs.
+Do not share the key. Radarr, Sonarr, and Bindery need it to manage their own jobs.
 
 ## Radarr download client
 
@@ -155,13 +173,27 @@ Category:   sonarr
 
 Click **Test**, then **Save**.
 
-The Docker-internal SABnzbd connection is plain HTTP because it stays inside the local Docker network; the provider-facing NNTP connection is the one that must use TLS.
+## Bindery download client
+
+Configure Bindery as documented in [books.md](books.md):
+
+```text
+Host:       sabnzbd
+Port:       8080
+Use SSL:    No
+API Key:    your SABnzbd API key
+Category:   books
+```
+
+The Docker-internal SABnzbd connections are plain HTTP because they stay inside private Docker networks; the provider-facing NNTP connection is the one that must use TLS.
 
 ## Prowlarr / NZB indexer
 
-Prowlarr continues to synchronize the configured Newznab indexer into Radarr and Sonarr. It does not need direct SABnzbd access for the Seerr -> Radarr/Sonarr automation path.
+Prowlarr continues to synchronize configured Newznab indexers into Radarr and Sonarr. It does not need direct SABnzbd access for the Seerr -> Radarr/Sonarr automation path.
 
-After adding or changing an indexer, verify it appears in:
+For the initial book release, configure a compatible Newznab book indexer directly in Bindery instead of broadening Docker network access between Bindery and Prowlarr.
+
+After adding or changing a movie/TV indexer, verify it appears in:
 
 ```text
 Radarr -> Settings -> Indexers
@@ -170,7 +202,7 @@ Sonarr -> Settings -> Indexers
 
 ## Verification
 
-After SABnzbd is configured, run:
+After SABnzbd and Bindery are configured, run:
 
 ```powershell
 .\scripts\start.ps1
@@ -178,15 +210,19 @@ After SABnzbd is configured, run:
 .\scripts\test-backup-security.ps1
 ```
 
-Expected additional containment checks include:
+Expected SAB/Bindery containment evidence includes:
 
 ```text
 [PASS] SAB_DOWNLOADS_RW
 [PASS] SAB_FINAL_MEDIA_ABSENT
+[PASS] SAB_BOOK_LIBRARY_ABSENT
 [PASS] RADARR_CAN_RESOLVE_SABNZBD
 [PASS] SONARR_CAN_RESOLVE_SABNZBD
+[PASS] SAB_CAN_RESOLVE_BINDERY
 [PASS] PROWLARR_CANNOT_RESOLVE_SABNZBD
+[PASS] PROWLARR_CANNOT_RESOLVE_BINDERY
 [PASS] SEERR_CANNOT_RESOLVE_SABNZBD
+[PASS] SEERR_CANNOT_RESOLVE_BINDERY
 ```
 
-The backup test intentionally excludes `sabnzbd.ini` because it contains the Usenet provider credentials and SAB API keys. After a sanitized restore, reconfigure SABnzbd locally.
+The backup test intentionally excludes `sabnzbd.ini` because it contains provider credentials/API keys and excludes Bindery's complete secret-bearing config tree. After a sanitized restore, reconfigure SABnzbd and Bindery locally unless their secret-bearing configuration was restored from a separately protected backup.

@@ -27,9 +27,14 @@ $StagedConfig = Join-Path $TempRoot "config"
 New-Item -ItemType Directory -Force -Path $StagedConfig | Out-Null
 
 try {
-  Get-ChildItem -LiteralPath $ConfigPath -Force | ForEach-Object {
-    Copy-Item -LiteralPath $_.FullName -Destination $StagedConfig -Recurse -Force
-  }
+  # Bindery's config tree is deliberately never staged because it contains its
+  # SQLite database plus application/API/download-client/indexer secrets. Skipping
+  # it before Copy-Item also avoids reading a live SQLite database unnecessarily.
+  Get-ChildItem -LiteralPath $ConfigPath -Force |
+    Where-Object { $_.Name -ne "bindery" } |
+    ForEach-Object {
+      Copy-Item -LiteralPath $_.FullName -Destination $StagedConfig -Recurse -Force
+    }
 
   $SecretPaths = @(
     (Join-Path $StagedConfig "gluetun\wireguard\wg0.conf"),
@@ -81,6 +86,12 @@ try {
       Remove-Item -Force
   }
 
+  # Defensive check: Bindery must remain absent even if staging logic changes later.
+  $BinderyConfigRoot = Join-Path $StagedConfig "bindery"
+  if (Test-Path -LiteralPath $BinderyConfigRoot) {
+    Remove-Item -LiteralPath $BinderyConfigRoot -Recurse -Force
+  }
+
   $TextExtensions = @(".conf", ".ini", ".toml", ".txt", ".xml", ".json", ".yaml", ".yml")
   $ForbiddenPatterns = @(
     '^\s*PrivateKey\s*=',
@@ -106,7 +117,7 @@ try {
   Compress-Archive -Path "$StagedConfig\*" -DestinationPath $ZipPath -Force
 
   Write-Host "Created sanitized config backup: $ZipPath"
-  Write-Host "Excluded WireGuard private material, Gluetun control credentials, qBittorrent WebUI/API credential material, and SABnzbd's secret-bearing sabnzbd.ini."
+  Write-Host "Excluded WireGuard private material, Gluetun control credentials, qBittorrent WebUI/API credential material, SABnzbd's secret-bearing sabnzbd.ini, and Bindery's secret-bearing config tree."
   Write-Host "External secrets under $(Get-MediaServerSecretsRoot) are never included by this command."
 }
 finally {

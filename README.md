@@ -1,6 +1,6 @@
 # Media Server
 
-Windows + Docker Desktop media server stack with Gluetun, qBittorrent, SABnzbd, Radarr, Sonarr, Prowlarr, Jellyfin, Plex, and separate Seerr instances for Jellyfin and Plex.
+Windows + Docker Desktop media server stack with Gluetun, qBittorrent, SABnzbd, Bindery, Radarr, Sonarr, Prowlarr, Jellyfin, Plex, and separate Seerr instances for Jellyfin and Plex.
 
 > Use this stack only for media you own, public-domain/Creative Commons media, personal media, or content you otherwise have rights to access and store.
 
@@ -17,12 +17,15 @@ Application networks
 ├── arr_control: Radarr, Sonarr, Prowlarr, Seerr, Seerr-Plex
 ├── jellyfin_net: Jellyfin + Seerr
 ├── plex_net: Plex + Seerr-Plex
-└── usenet_control: SABnzbd + Radarr/Sonarr
+├── usenet_control: SABnzbd + Radarr/Sonarr
+└── book_usenet: Bindery + SABnzbd
 ```
 
 The qBittorrent/Gluetun namespace disables IPv6, uses explicit DNS-over-TLS upstream policy, and has no broad physical-LAN outbound exception. qBittorrent is also bound to `tun0` by Web API policy. Gluetun's firewall is the runtime kill switch; Docker health only gates cold start.
 
-SABnzbd uses a separate `usenet_control` network shared only with Radarr and Sonarr. Its provider-facing NNTP connection uses ordinary Docker egress and must be configured with provider TLS/SSL; it is not routed through the qBittorrent/Gluetun namespace.
+SABnzbd uses ordinary Docker egress and its provider-facing NNTP connection must be configured with TLS/SSL; it is not routed through the qBittorrent/Gluetun namespace. It joins `usenet_control` for Radarr/Sonarr and the separate `book_usenet` network for Bindery, without receiving any final media-library mount.
+
+Bindery provides book discovery/acquisition on `book_usenet` only. It has the shared `/data/downloads` path plus write access to `/data/media/books`, but it does not join the qBittorrent/Gluetun, ARR, Plex, or Jellyfin networks. The initial book release is intentionally Usenet-only.
 
 Plex is isolated on `plex_net` with only the Plex-specific Seerr instance. Plex receives read-only movie/TV mounts and has no download mount. The normal Jellyfin Seerr instance cannot resolve Plex, and the Plex Seerr instance cannot resolve Jellyfin or the download clients.
 
@@ -126,6 +129,7 @@ After a successful normal gate, default loopback URLs are:
 | --- | --- |
 | qBittorrent | http://localhost:8080 |
 | SABnzbd | http://localhost:8081 |
+| Bindery | http://localhost:8787 |
 | Jellyfin | http://localhost:8096 |
 | Plex | http://localhost:32400/web |
 | Radarr | http://localhost:7878 |
@@ -140,6 +144,7 @@ Use these current container paths:
 | --- | --- |
 | Movies | `/data/media/movies` |
 | TV | `/data/media/tv` |
+| Books | `/data/media/books` |
 | Incomplete downloads | `/data/downloads/incomplete` |
 | Complete downloads | `/data/downloads/complete` |
 
@@ -177,6 +182,8 @@ Sonarr: http://sonarr:8989
 
 The two Seerr instances intentionally have separate config directories and media-server networks. Neither has download/media mounts or direct access to qBittorrent/SABnzbd. See [docs/plex-seerr.md](docs/plex-seerr.md) for Plex first-run and Seerr configuration.
 
+Bindery uses a separate book path and is not part of the Seerr/Radarr/Sonarr request flow. Configure Bindery with SABnzbd on `http://sabnzbd:8080`, a dedicated `books` category, and directly configured Newznab book indexer(s). See [docs/books.md](docs/books.md).
+
 For private phone access to the primary request UI through Tailscale, see [docs/mobile-access.md](docs/mobile-access.md). For SABnzbd + Usenet provider configuration, shared download paths, categories, and Radarr/Sonarr integration, see [docs/usenet.md](docs/usenet.md).
 
 ## Plex storage on Windows
@@ -207,7 +214,7 @@ Normal configuration backups are sanitized:
 .\scripts\test-backup-security.ps1
 ```
 
-They exclude WireGuard private material, Gluetun control credentials, qBittorrent credential material, SABnzbd's provider/API-key-bearing `sabnzbd.ini`, and the external secrets directory. Plex named-volume configuration is outside the ZIP backup scope. A plaintext `-IncludeSecrets` backup is refused. See [docs/backup-restore.md](docs/backup-restore.md).
+They exclude WireGuard private material, Gluetun control credentials, qBittorrent credential material, SABnzbd's provider/API-key-bearing `sabnzbd.ini`, Bindery's complete secret-bearing config tree, and the external secrets directory. Plex named-volume configuration is outside the ZIP backup scope. A plaintext `-IncludeSecrets` backup is refused. See [docs/backup-restore.md](docs/backup-restore.md).
 
 ## Port forwarding
 
@@ -227,6 +234,7 @@ See [docs/port-forward-sync.md](docs/port-forward-sync.md).
 .\scripts\logs.ps1 gluetun
 .\scripts\logs.ps1 qbittorrent
 .\scripts\logs.ps1 sabnzbd
+.\scripts\logs.ps1 bindery
 .\scripts\logs.ps1 plex
 .\scripts\logs.ps1 seerr-plex
 

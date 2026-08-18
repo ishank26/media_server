@@ -1,0 +1,68 @@
+- Downloads:
+    - qBittorrent:
+        icon: qbittorrent.png
+        href: http://localhost:8080
+        description: VPN-gated torrent client
+        widget:
+          type: qbittorrent
+          url: http://gluetun:8080
+          key: "{{HOMEPAGE_FILE_QBITTORRENT_KEY}}"
+          fields: ["leech", "download", "seed", "upload"]
+          enableLeechProgress: true
+          enableLeechSize: true
+    - SABnzbd:
+        icon: sabnzbd.png
+        href: http://localhost:8081
+        description: Usenet queue
+        widget:
+          type: sabnzbd
+          url: http://sabnzbd:8080
+          key: "{{HOMEPAGE_FILE_SABNZBD_KEY}}"
+          fields: ["rate", "queue", "timeleft"]
+
+- Automation:
+    - Radarr:
+        icon: radarr.png
+        href: http://localhost:7878
+        widget:
+          type: radarr
+          url: http://radarr:7878
+          key: "{{HOMEPAGE_FILE_RADARR_KEY}}"
+          fields: ["wanted", "missing", "queued", "movies"]
+          enableQueue: true
+    - Sonarr:
+        icon: sonarr.png
+        href: http://localhost:8989
+        widget:
+          type: sonarr
+          url: http://sonarr:8989
+          key: "{{HOMEPAGE_FILE_SONARR_KEY}}"
+          fields: ["wanted", "queued", "series"]
+          enableQueue: true
+    - Prowlarr:
+        icon: prowlarr.png
+        href: http://localhost:9696
+    - Bindery:
+        icon: mdi-book-open-page-variant
+        href: http://localhost:8787
+        description: Book discovery and acquisition
+
+- Libraries:
+    - Jellyfin:
+        icon: jellyfin.png
+        href: http://localhost:8096
+    - Plex:
+        icon: plex.png
+        href: http://localhost:32400/web
+    - Seerr - Jellyfin:
+        icon: overseerr.png
+        href: http://localhost:5055
+    - Seerr - Plex:
+        icon: overseerr.png
+        href: http://localhost:5056
+
+- Operations:
+    - Uptime Kuma:
+        icon: uptime-kuma.png
+        href: http://localhost:3001
+        description: Availability and alerting

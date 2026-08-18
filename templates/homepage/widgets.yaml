@@ -1,0 +1,11 @@
+- resources:
+    cpu: false
+    memory: false
+    disk: /media-data
+
+- datetime:
+    text_size: xl
+    format:
+      dateStyle: short
+      timeStyle: short
+      hour12: true

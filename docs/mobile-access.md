@@ -75,7 +75,7 @@ Run:
 .\scripts\test-containment.ps1
 ```
 
-The primary Seerr checks should confirm that it can resolve Jellyfin/Radarr/Sonarr but cannot resolve Gluetun, SABnzbd, or Plex. The Plex-specific Seerr has its own complementary checks documented in [plex-seerr.md](plex-seerr.md).
+The primary Seerr checks should confirm that it can resolve Jellyfin/Radarr/Sonarr but cannot resolve Gluetun, SABnzbd, Plex, or Bindery. The Plex-specific Seerr has its own complementary checks documented in [plex-seerr.md](plex-seerr.md).
 
 ## 4. Install Tailscale
 
@@ -105,7 +105,7 @@ To remove the Serve configuration:
 tailscale serve reset
 ```
 
-Do not publish qBittorrent, Radarr, Sonarr, Prowlarr, SABnzbd, Plex admin endpoints, or Gluetun control endpoints directly to the Internet.
+Do not publish qBittorrent, Radarr, Sonarr, Prowlarr, SABnzbd, Bindery, Plex admin endpoints, or Gluetun control endpoints directly to the Internet.
 
 ## 6. Plex-specific Seerr mobile access
 
@@ -132,4 +132,12 @@ From the phone:
 
 ## Books
 
-Seerr manages movie/TV requests through Radarr and Sonarr. The current stack does not include a book manager. Add books as a separate feature rather than mixing book automation into the movie/TV workflow.
+Books stay separate from the movie/TV Seerr workflow. Bindery provides the book discovery/acquisition UI locally at:
+
+```text
+http://localhost:8787
+```
+
+Bindery uses SABnzbd over its dedicated `book_usenet` Docker network and imports completed books into `/data/media/books`; see [books.md](books.md).
+
+Keep Bindery loopback-only during initial Windows validation. After the book flow and containment tests pass, private phone access may be added deliberately with a tailnet-only Tailscale Serve route for `localhost:8787`. Inspect `tailscale serve status` before changing routes so an existing Seerr route is not accidentally replaced. Do not use Funnel or router port forwarding for Bindery.

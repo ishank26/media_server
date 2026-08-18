@@ -10,20 +10,24 @@ $Folders = @(
   "$Root\config\gluetun\wireguard",
   "$Root\config\qbittorrent",
   "$Root\config\sabnzbd",
+  "$Root\config\bindery",
   "$Root\config\jellyfin",
   "$Root\config\radarr",
   "$Root\config\sonarr",
   "$Root\config\prowlarr",
   "$Root\config\seerr",
   "$Root\config\seerr-plex",
+  "$Root\config\homepage",
   "$Root\data\media\movies",
   "$Root\data\media\tv",
+  "$Root\data\media\books",
   "$Root\data\downloads\incomplete",
   "$Root\data\downloads\complete",
   "$Root\backups",
   $SecretRoot,
   "$SecretRoot\qbittorrent",
-  "$SecretRoot\gluetun"
+  "$SecretRoot\gluetun",
+  "$SecretRoot\homepage"
 )
 
 foreach ($Folder in $Folders) {
@@ -42,6 +46,8 @@ if ($Icacls) {
 else {
   Write-Warning "icacls.exe was not found; verify restrictive ACLs manually on $SecretRoot before storing credentials."
 }
+
+& "$PSScriptRoot\setup-monitoring.ps1"
 
 Write-Host "Created media server folders under $Root"
 Write-Host "Local secrets root: $SecretRoot"
