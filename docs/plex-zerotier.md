@@ -2,14 +2,9 @@
 
 This is the preferred quick path for private remote Plex streaming when the server should stay off the public Internet.
 
-The existing Docker design is intentionally preserved:
+ZeroTier is installed on the Windows host, not added to the Docker Compose stack. A Windows port-proxy listener is bound only to the host's ZeroTier IPv4 address and forwards that private traffic to the address where Plex is already published on the Windows host.
 
-```text
-Plex container -> 127.0.0.1:32400 on the Windows host
-qBittorrent     -> Gluetun/WireGuard only
-```
-
-ZeroTier is installed on the Windows host, not added to the Docker Compose stack. A Windows port-proxy listener is bound only to the host's ZeroTier IPv4 address and forwards that private traffic to Plex on `127.0.0.1:32400`.
+For the default private configuration that target is `127.0.0.1:32400`. If Plex is already intentionally bound to a concrete LAN address such as `192.168.68.53:32400`, the helper preserves that binding and forwards ZeroTier traffic to it instead.
 
 ```text
 Remote Plex client
@@ -20,13 +15,13 @@ Windows ZeroTier IP:32400
   |
   | Windows portproxy
   v
-127.0.0.1:32400
+Existing PLEX_BIND_IP:32400
   |
   v
 Plex container
 ```
 
-No router port forwarding is required. Plex remains loopback-only in Docker, and the download/VPN path is not changed.
+No router port forwarding is required. The download/VPN path is not changed.
 
 ## 1. Install and join ZeroTier
 
@@ -41,11 +36,19 @@ Wait until the Windows host has an active ZeroTier IPv4 address. The helper scri
 
 ## 2. Start the media stack normally
 
-Keep the repo's Plex binding private:
+Keep Plex bound to a concrete private address. Supported examples:
 
 ```env
 PLEX_BIND_IP=127.0.0.1
 ```
+
+or an intentional LAN binding such as:
+
+```env
+PLEX_BIND_IP=192.168.68.53
+```
+
+Do not use `PLEX_BIND_IP=0.0.0.0` for this setup.
 
 Start the stack through the normal privacy-gated path:
 
@@ -53,11 +56,7 @@ Start the stack through the normal privacy-gated path:
 .\scripts\start.ps1
 ```
 
-Confirm Plex works locally first:
-
-```text
-http://localhost:32400/web
-```
+Confirm Plex works at its existing host address before continuing.
 
 ## 3. Enable the ZeroTier-only Plex listener
 
@@ -69,11 +68,12 @@ Open **PowerShell as Administrator** from the repository root and run:
 
 The script:
 
-1. verifies that Plex is still configured with `PLEX_BIND_IP=127.0.0.1`;
+1. reads the existing `PLEX_BIND_IP` from `.env` and verifies it is a concrete IPv4 address assigned to this host (loopback is also supported);
 2. discovers the active ZeroTier IPv4 address;
-3. creates a Windows `netsh interface portproxy` listener on only that address at TCP `32400`;
-4. creates a Windows Firewall allow rule scoped to that exact local ZeroTier address and TCP port;
-5. stores only the listener metadata under `MEDIA_SERVER_ROOT\config\plex-zerotier.json` so a later run can replace stale forwarding cleanly.
+3. creates a Windows `netsh interface portproxy` listener on only that ZeroTier address at TCP `32400`;
+4. forwards to the existing Plex host binding without changing Docker Compose;
+5. creates a Windows Firewall allow rule scoped to that exact local ZeroTier address and TCP port;
+6. stores only the listener metadata under `MEDIA_SERVER_ROOT\config\plex-zerotier.json` so a later run can replace stale forwarding cleanly.
 
 If the host has more than one ZeroTier IPv4 address, specify the intended address explicitly:
 
@@ -101,7 +101,7 @@ Add the private URL without `/web`, for example:
 http://10.147.20.5:32400
 ```
 
-Keep the existing Docker `ADVERTISE_IP`/loopback behavior unchanged. The custom server URL gives Plex clients an additional private route without making the container listen on the LAN or public Internet.
+Keep the existing Docker `ADVERTISE_IP` behavior unchanged. The custom server URL gives Plex clients an additional private route without public router exposure.
 
 Restart/reopen the Plex client after saving the setting.
 
@@ -129,7 +129,7 @@ qBittorrent continues to use:
 qBittorrent -> network_mode: service:gluetun -> Proton/WireGuard
 ```
 
-Plex continues to use its separate `plex_net` Docker network and read-only media mounts. The helper only creates a host-level private listener that terminates on Plex's existing loopback port.
+Plex continues to use its separate `plex_net` Docker network and read-only media mounts. The helper only creates a host-level private listener that forwards to Plex's existing host-published address.
 
 Run the existing containment/privacy tests normally after stack changes:
 
@@ -146,7 +146,7 @@ From an elevated PowerShell window:
 .\scripts\setup-zerotier-plex.ps1 -Remove
 ```
 
-This removes the stored Plex port-proxy listener, the dedicated Windows Firewall rule, and the helper state file. It does not alter Plex data, Docker volumes, media, or the download VPN configuration.
+This removes the stored Plex port-proxy listener, the dedicated Windows Firewall rule, and the helper state file. It does not alter Plex data, Docker volumes, media, the existing Plex LAN binding, or the download VPN configuration.
 
 Also remove the ZeroTier URL from Plex's **Custom server access URLs** if the private route is no longer wanted.
 
@@ -155,8 +155,9 @@ Also remove the ZeroTier URL from Plex's **Custom server access URLs** if the pr
 If the private URL does not open, verify in this order:
 
 ```powershell
-# Plex must still answer locally
-Test-NetConnection 127.0.0.1 -Port 32400
+# Confirm Plex answers on the configured host binding
+$plexIp = (Get-Content .env | Where-Object { $_ -match '^PLEX_BIND_IP=' }) -replace '^PLEX_BIND_IP=', ''
+Test-NetConnection $plexIp -Port 32400
 
 # Show Windows port-proxy listeners
 netsh interface portproxy show v4tov4
