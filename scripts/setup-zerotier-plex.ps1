@@ -138,7 +138,7 @@ if ($PreviousState -and $PreviousState.listenAddress -and [string]$PreviousState
   Remove-PortProxy -ListenAddress ([string]$PreviousState.listenAddress)
 }
 
-Write-Host "Configuring private Plex forwarding on ZeroTier address $ResolvedIp:$ListenPort..."
+Write-Host "Configuring private Plex forwarding on ZeroTier address ${ResolvedIp}:$ListenPort..."
 Remove-PortProxy -ListenAddress $ResolvedIp
 & $Netsh interface portproxy add v4tov4 "listenaddress=$ResolvedIp" "listenport=$ListenPort" "connectaddress=$ConnectAddress" "connectport=$ConnectPort"
 if ($LASTEXITCODE -ne 0) {
@@ -175,11 +175,11 @@ catch {
 
 Write-Host ""
 Write-Host "ZEROTIER PLEX ACCESS READY"
-Write-Host "Private URL: http://$ResolvedIp:$ListenPort/web"
+Write-Host "Private URL: http://${ResolvedIp}:$ListenPort/web"
 Write-Host "Local URL:   http://localhost:$ConnectPort/web"
 Write-Host ""
 Write-Host "Next in Plex: Settings > Network > Show Advanced > Custom server access URLs"
-Write-Host "Add: http://$ResolvedIp:$ListenPort"
+Write-Host "Add: http://${ResolvedIp}:$ListenPort"
 Write-Host "Then restart/reopen the Plex client while it is connected to the same ZeroTier network."
 
 if (-not $LocalPlexUp) {
