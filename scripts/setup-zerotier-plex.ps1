@@ -11,7 +11,6 @@ $ErrorActionPreference = "Stop"
 Set-Location $Script:RepoRoot
 
 $ListenPort = 32400
-$ConnectAddress = "127.0.0.1"
 $ConnectPort = 32400
 $FirewallGroup = "MediaServer Plex ZeroTier"
 $StateRoot = Join-Path (Get-MediaServerRoot) "config"
@@ -67,6 +66,33 @@ function Get-ZeroTierIPv4 {
   return $Addresses[0]
 }
 
+function Resolve-PlexConnectAddress {
+  $EnvValues = Get-MediaServerEnv
+  $PlexBindIp = "127.0.0.1"
+  if ($EnvValues.ContainsKey("PLEX_BIND_IP") -and -not [string]::IsNullOrWhiteSpace($EnvValues["PLEX_BIND_IP"])) {
+    $PlexBindIp = $EnvValues["PLEX_BIND_IP"].Trim()
+  }
+
+  $Parsed = $null
+  if (-not [System.Net.IPAddress]::TryParse($PlexBindIp, [ref]$Parsed) -or
+      $Parsed.AddressFamily -ne [System.Net.Sockets.AddressFamily]::InterNetwork) {
+    throw "PLEX_BIND_IP '$PlexBindIp' is not a valid IPv4 address."
+  }
+
+  if ($PlexBindIp -eq "0.0.0.0") {
+    throw "PLEX_BIND_IP=0.0.0.0 is intentionally unsupported by this private-access helper. Use a concrete loopback or LAN address."
+  }
+
+  if ($PlexBindIp -ne "127.0.0.1") {
+    $Assigned = Get-NetIPAddress -AddressFamily IPv4 -IPAddress $PlexBindIp -ErrorAction SilentlyContinue
+    if (-not $Assigned) {
+      throw "PLEX_BIND_IP $PlexBindIp is not currently assigned to this Windows host. Fix .env or the host network before continuing."
+    }
+  }
+
+  return $PlexBindIp
+}
+
 function Remove-PortProxy {
   param([string]$ListenAddress)
 
@@ -117,20 +143,10 @@ if ($Remove) {
   }
 
   Write-Host "ZeroTier Plex private-access forwarding removed."
-  Write-Host "Plex remains available locally at http://localhost:32400/web"
   exit 0
 }
 
-$EnvValues = Get-MediaServerEnv
-$PlexBindIp = "127.0.0.1"
-if ($EnvValues.ContainsKey("PLEX_BIND_IP") -and -not [string]::IsNullOrWhiteSpace($EnvValues["PLEX_BIND_IP"])) {
-  $PlexBindIp = $EnvValues["PLEX_BIND_IP"].Trim()
-}
-
-if ($PlexBindIp -ne "127.0.0.1") {
-  throw "This helper is designed for the repo's private default PLEX_BIND_IP=127.0.0.1. Current value is '$PlexBindIp'. Restore loopback binding before using this helper."
-}
-
+$ConnectAddress = Resolve-PlexConnectAddress
 $ResolvedIp = Get-ZeroTierIPv4 -RequestedAddress $ZeroTierIp
 
 if ($PreviousState -and $PreviousState.listenAddress -and [string]$PreviousState.listenAddress -ne $ResolvedIp) {
@@ -138,11 +154,12 @@ if ($PreviousState -and $PreviousState.listenAddress -and [string]$PreviousState
   Remove-PortProxy -ListenAddress ([string]$PreviousState.listenAddress)
 }
 
+Write-Host "Plex currently listens on ${ConnectAddress}:$ConnectPort."
 Write-Host "Configuring private Plex forwarding on ZeroTier address ${ResolvedIp}:$ListenPort..."
 Remove-PortProxy -ListenAddress $ResolvedIp
 & $Netsh interface portproxy add v4tov4 "listenaddress=$ResolvedIp" "listenport=$ListenPort" "connectaddress=$ConnectAddress" "connectport=$ConnectPort"
 if ($LASTEXITCODE -ne 0) {
-  throw "netsh failed to create the ZeroTier-to-loopback Plex port proxy."
+  throw "netsh failed to create the ZeroTier-to-Plex port proxy."
 }
 
 Remove-FirewallRules
@@ -164,24 +181,24 @@ New-Item -ItemType Directory -Path $StateRoot -Force | Out-Null
   connectPort = $ConnectPort
 } | ConvertTo-Json | Set-Content -LiteralPath $StatePath -Encoding UTF8
 
-$LocalPlexUp = $false
+$PlexUp = $false
 try {
   $Probe = Test-NetConnection -ComputerName $ConnectAddress -Port $ConnectPort -WarningAction SilentlyContinue
-  $LocalPlexUp = [bool]$Probe.TcpTestSucceeded
+  $PlexUp = [bool]$Probe.TcpTestSucceeded
 }
 catch {
-  $LocalPlexUp = $false
+  $PlexUp = $false
 }
 
 Write-Host ""
 Write-Host "ZEROTIER PLEX ACCESS READY"
 Write-Host "Private URL: http://${ResolvedIp}:$ListenPort/web"
-Write-Host "Local URL:   http://localhost:$ConnectPort/web"
+Write-Host "Plex target: http://${ConnectAddress}:$ConnectPort/web"
 Write-Host ""
 Write-Host "Next in Plex: Settings > Network > Show Advanced > Custom server access URLs"
 Write-Host "Add: http://${ResolvedIp}:$ListenPort"
 Write-Host "Then restart/reopen the Plex client while it is connected to the same ZeroTier network."
 
-if (-not $LocalPlexUp) {
-  Write-Warning "Plex is not currently answering on 127.0.0.1:$ConnectPort. Start/restart the media stack before testing remote playback."
+if (-not $PlexUp) {
+  Write-Warning "Plex is not currently answering on ${ConnectAddress}:$ConnectPort. Start/restart the media stack before testing remote playback."
 }
