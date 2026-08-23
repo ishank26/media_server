@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
   [ValidateRange(1, 1048576)]
-  [int]$MinimumFreeGiB = 30
+  [int]$MinimumFreeGiB = 200
 )
 
 $ErrorActionPreference = "Stop"

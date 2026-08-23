@@ -109,7 +109,7 @@ Completed Download Folder: /data/downloads/complete
 
 SABnzbd, Radarr, Sonarr, and Bindery all see the same `/data/downloads` path in this repository. Do not add Remote Path Mappings for this Docker deployment.
 
-Keep SABnzbd's free-space guard at 30 GiB or higher. If the guard pauses the queue, treat it as a storage incident: free or move enough capacity first, then retry only the affected job and resume the queue. Do not disable the guard or delete media automatically to recover space.
+Keep SABnzbd's free-space guard at 200 GiB or higher for this single-volume deployment. This leaves unpacking headroom for the currently largest queued job; recalibrate upward before admitting larger jobs. Full-disk auto-resume is enabled, so a guard-triggered queue can recover after sufficient capacity is restored. If the queue was deliberately paused, resume it only after the storage readiness test passes. Do not disable the guard or delete media automatically to recover space.
 
 ## SABnzbd categories
 
