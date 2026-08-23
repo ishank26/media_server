@@ -67,11 +67,15 @@ The SABnzbd policy test checks matching temporary and completed/unpack runtime g
 .\scripts\test-sabnzbd-storage-policy.ps1 -MinimumDownloadFreeGiB 200
 ```
 
-qBittorrent uses the same threshold without touching completed/seeding torrents. Below the threshold it stops admission of new torrents and pauses only active incomplete work; after storage returns it restores the prior admission setting and resumes only torrents it tagged itself. Run after normal startup or from monitoring:
+qBittorrent uses the same threshold without touching completed/seeding torrents. Below the threshold it stops admission of new torrents and pauses only active incomplete work; after storage returns it restores the prior admission setting and resumes only torrents it tagged itself. Normal startup performs this reconciliation. If capacity is restored while the stack is already running, first prove the real 200 GiB reserve, then explicitly reconcile and verify—never lower the threshold merely to force recovery:
 
 ```powershell
+.\scripts\test-storage-readiness.ps1 -MinimumFreeGiB 200
+.\scripts\enforce-qbittorrent-storage-guard.ps1 -MinimumFreeGiB 200
 .\scripts\test-qbittorrent-storage-guard.ps1 -MinimumFreeGiB 200
 ```
+
+The last command is read-only validation.
 
 The Arr policy test makes the complete request-to-import contract explicit without printing API keys: Prowlarr must fully sync an enabled search indexer to Radarr and Sonarr, the clients must have their exact categories, completed-download handling and hardlink imports must remain enabled, free-space import checks must remain enabled, and active libraries must use HD-or-better profiles without automatic upgrade loops.
 
