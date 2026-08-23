@@ -225,7 +225,11 @@ Write-Host "qBittorrent:   http://localhost:$QbitPort"
 Write-Host "SABnzbd:        http://localhost:8081"
 Write-Host "Bindery:        http://localhost:8787"
 Write-Host "Jellyfin:       http://localhost:8096"
-Write-Host "Plex:           http://localhost:32400/web"
+$PlexHost = "127.0.0.1"
+if ($EnvValues.ContainsKey("PLEX_BIND_IP") -and -not [string]::IsNullOrWhiteSpace($EnvValues["PLEX_BIND_IP"])) {
+  $PlexHost = $EnvValues["PLEX_BIND_IP"].Trim()
+}
+Write-Host "Plex:           http://${PlexHost}:32400/web"
 Write-Host "Radarr:         http://localhost:7878"
 Write-Host "Sonarr:         http://localhost:8989"
 Write-Host "Prowlarr:       http://localhost:9696"
