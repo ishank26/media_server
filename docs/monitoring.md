@@ -32,6 +32,24 @@ Machine-readable output for future dashboards/MCP:
 
 The output includes total/free/used bytes, used percentage, and current receive/send bytes per second across non-loopback Windows interfaces.
 
+## Disk-space guard
+
+The host monitor has a 30 GiB free-space threshold by default, matching the SABnzbd download guard used by this deployment. Its `diskState` and `diskFreeBelowMinimum` JSON fields make low space unambiguous for a dashboard or scheduler. In the normal console view it prints a red `LOW SPACE` warning.
+
+Use a nonzero exit code for a scheduled alert:
+
+```powershell
+.\scripts\monitor-host.ps1 -MinimumFreeGiB 30 -FailOnLowDisk
+```
+
+Validate the shared download/library layout and the same guard before resuming a paused download queue:
+
+```powershell
+.\scripts\test-storage-readiness.ps1 -MinimumFreeGiB 30
+```
+
+The readiness test is non-destructive: it checks the required shared folders, verifies downloads and libraries are on one Windows volume so atomic moves/hardlinks remain possible, and fails if the free-space guard is not met. It never deletes media, changes a queue, or resumes a client.
+
 ## First-time monitoring setup
 
 From the repository root:
