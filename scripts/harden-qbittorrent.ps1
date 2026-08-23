@@ -15,13 +15,19 @@ try {
   $ResolvedCredential = Resolve-QbittorrentCredential -Credential $Credential -CredentialPath $CredentialPath
   Assert-QbittorrentRuntimeReady -InterfaceName $InterfaceName
   $Session = Connect-QbittorrentWebApi -Credential $ResolvedCredential -BaseUri $BaseUri
-  $Policy = Get-QbittorrentSecurityPolicy -InterfaceName $InterfaceName
+  $Policy = [ordered]@{}
+  foreach ($Entry in (Get-QbittorrentSecurityPolicy -InterfaceName $InterfaceName).GetEnumerator()) {
+    $Policy[$Entry.Key] = $Entry.Value
+  }
+  foreach ($Entry in (Get-QbittorrentDownloadPathPolicy).GetEnumerator()) {
+    $Policy[$Entry.Key] = $Entry.Value
+  }
   $Before = Get-QbittorrentPreferences -Session $Session -BaseUri $BaseUri
   Assert-QbittorrentPolicySupported -Preferences $Before -Policy $Policy
 
   $Drift = @(Get-QbittorrentPolicyDrift -Preferences $Before -Policy $Policy)
   if ($Drift.Count -eq 0) {
-    Write-Host "qBittorrent security policy already compliant; no changes required."
+    Write-Host "qBittorrent security and download-path policy already compliant; no changes required."
     exit 0
   }
 
@@ -30,17 +36,17 @@ try {
     $Patch[$Item.Key] = $Policy[$Item.Key]
   }
 
-  Write-Host "Applying qBittorrent security policy to $($Drift.Count) drifted setting(s): $($Drift.Key -join ', ')"
+  Write-Host "Applying qBittorrent security and download-path policy to $($Drift.Count) drifted setting(s): $($Drift.Key -join ', ')"
   Set-QbittorrentPreferences -Session $Session -Preferences $Patch -BaseUri $BaseUri
 
   $After = Get-QbittorrentPreferences -Session $Session -BaseUri $BaseUri
   Assert-QbittorrentPolicySupported -Preferences $After -Policy $Policy
   $Remaining = @(Get-QbittorrentPolicyDrift -Preferences $After -Policy $Policy)
   if ($Remaining.Count -gt 0) {
-    throw "qBittorrent security policy verification failed after update: $($Remaining.Key -join ', ')"
+    throw "qBittorrent security and download-path policy verification failed after update: $($Remaining.Key -join ', ')"
   }
 
-  Write-Host "qBittorrent security policy enforced and verified."
+  Write-Host "qBittorrent security and download-path policy enforced and verified."
   exit 0
 }
 catch {

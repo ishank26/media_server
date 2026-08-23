@@ -142,6 +142,14 @@ function Get-QbittorrentSecurityPolicy {
   }
 }
 
+function Get-QbittorrentDownloadPathPolicy {
+  return [ordered]@{
+    save_path = "/data/downloads/complete"
+    temp_path_enabled = $true
+    temp_path = "/data/downloads/incomplete"
+  }
+}
+
 function Assert-QbittorrentPolicySupported {
   param(
     [Parameter(Mandatory = $true)]$Preferences,
