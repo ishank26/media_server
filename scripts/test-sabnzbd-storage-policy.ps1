@@ -43,7 +43,7 @@ try {
       $ApiKey = $Matches.value.Trim()
       continue
     }
-    if ($Line -match '^\s*(?<key>download_free|fulldisk_autoresume)\s*=\s*(?<value>.+?)\s*$') {
+    if ($Line -match '^\s*(?<key>download_free|complete_free|fulldisk_autoresume)\s*=\s*(?<value>.+?)\s*$') {
       $Settings[$Matches.key] = $Matches.value.Trim()
     }
   }
@@ -61,6 +61,15 @@ try {
     throw "SABnzbd download_free is below the $MinimumDownloadFreeGiB GiB policy minimum."
   }
   Write-Host "[PASS] SAB_DOWNLOAD_FREE_GUARD"
+
+  if (-not $Settings.ContainsKey('complete_free')) {
+    throw "SABnzbd complete_free is not configured."
+  }
+  $ConfiguredCompleteGuardBytes = Convert-SabSizeToBytes $Settings['complete_free']
+  if ($ConfiguredCompleteGuardBytes -lt $RequiredGuardBytes) {
+    throw "SABnzbd complete_free is below the $MinimumDownloadFreeGiB GiB policy minimum."
+  }
+  Write-Host "[PASS] SAB_COMPLETE_UNPACK_FREE_GUARD"
 
   if ($Settings['fulldisk_autoresume'] -ne '1') {
     throw "SABnzbd full-disk auto-resume is disabled."

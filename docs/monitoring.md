@@ -5,6 +5,7 @@ This stack uses two complementary monitoring layers:
 - **Homepage** on `http://localhost:3000` for queue/activity visibility and service navigation;
 - **Uptime Kuma** on `http://localhost:3001` for availability checks and notifications;
 - **`scripts/monitor-host.ps1`** for authoritative Windows-host disk capacity and aggregate network throughput.
+- **`scripts/monitor-media-stack.ps1`** for one privacy-safe operational state record covering disk, Gluetun, qBittorrent, SABnzbd, Plex, and Tailscale.
 
 The monitoring plane is intentionally private and least-privilege relative to its job. Neither Homepage nor Uptime Kuma receives the Docker socket. Neither receives a writable media or download mount. Homepage receives only a read-only mount of `${MEDIA_SERVER_ROOT}/data` so its disk widget can report the backing data filesystem.
 
@@ -32,9 +33,19 @@ Machine-readable output for future dashboards/MCP:
 
 The output includes total/free/used bytes, used percentage, and current receive/send bytes per second across non-loopback Windows interfaces.
 
+## Operational state record
+
+Use the stack monitor for a single scheduler/dashboard-friendly state record. It reads protected local credentials only in process, never prints them, and does not require a Docker socket or a writable media mount in any monitoring container.
+
+```powershell
+.\scripts\monitor-media-stack.ps1 -Json -MinimumFreeGiB 200 -FailOnDegraded
+```
+
+It reports `disk`, `vpn` (Gluetun plus `tun0`), qBittorrent new-torrent admission, SABnzbd queue pause state, Plex identity availability, and the Tailscale Plex TCP forwarding contract. `LOW_STORAGE` yields `overallState=DEGRADED` only when qBittorrent admission and the SAB queue are correctly paused; any unavailable or unsafe component yields `overallState=ERROR`.
+
 ## Disk-space guard
 
-The host monitor has a 200 GiB free-space threshold by default, matching the SABnzbd download guard used by this deployment. That reserve covers unpacking headroom for the currently largest queued job instead of allowing the shared download/library volume to reach a fatal disk-full state. Its `diskState` and `diskFreeBelowMinimum` JSON fields make low space unambiguous for a dashboard or scheduler. In the normal console view it prints a red `LOW SPACE` warning.
+The host monitor has a 200 GiB free-space threshold by default, matching both SABnzbd free-space guards used by this deployment. That reserve covers unpacking headroom for the currently largest queued job instead of allowing the shared download/library volume to reach a fatal disk-full state. Its `diskState=LOW_STORAGE`, `stackState=DEGRADED`, and `diskFreeBelowMinimum` JSON fields make low space unambiguous for a dashboard or scheduler. In the normal console view it prints a red `LOW_STORAGE/DEGRADED` warning.
 
 Use a nonzero exit code for a scheduled alert:
 
@@ -50,10 +61,16 @@ Validate the shared download/library layout and the same guard before resuming a
 
 The readiness test is non-destructive: it checks the required shared folders, verifies downloads and libraries are on one Windows volume so atomic moves/hardlinks remain possible, and fails if the free-space guard is not met. It never deletes media, changes a queue, or resumes a client.
 
-The SABnzbd policy test checks the matching runtime guard, automatic recovery setting, required `radarr`/`sonarr`/`books` categories, and that a queue is paused whenever the live disk is below its guard:
+The SABnzbd policy test checks matching temporary and completed/unpack runtime guards, automatic recovery, required `radarr`/`sonarr`/`books` categories, and that a queue is paused whenever the live disk is below its guard:
 
 ```powershell
 .\scripts\test-sabnzbd-storage-policy.ps1 -MinimumDownloadFreeGiB 200
+```
+
+qBittorrent uses the same threshold without touching completed/seeding torrents. Below the threshold it stops admission of new torrents and pauses only active incomplete work; after storage returns it restores the prior admission setting and resumes only torrents it tagged itself. Run after normal startup or from monitoring:
+
+```powershell
+.\scripts\test-qbittorrent-storage-guard.ps1 -MinimumFreeGiB 200
 ```
 
 The Arr policy test makes the complete request-to-import contract explicit without printing API keys: Prowlarr must fully sync an enabled search indexer to Radarr and Sonarr, the clients must have their exact categories, completed-download handling and hardlink imports must remain enabled, free-space import checks must remain enabled, and active libraries must use HD-or-better profiles without automatic upgrade loops.

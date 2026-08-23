@@ -40,7 +40,8 @@ function Get-MediaHostStatus {
     diskMinimumFreeGiB = $MinimumFreeGiB
     diskMinimumFreeBytes = $MinimumFreeBytes
     diskFreeBelowMinimum = $FreeBelowMinimum
-    diskState = $(if ($FreeBelowMinimum) { "LOW_SPACE" } else { "READY" })
+    diskState = $(if ($FreeBelowMinimum) { "LOW_STORAGE" } else { "READY" })
+    stackState = $(if ($FreeBelowMinimum) { "DEGRADED" } else { "READY" })
     networkReceiveBytesPerSecond = [math]::Round($Received, 0)
     networkSendBytesPerSecond = [math]::Round($Sent, 0)
   }
@@ -71,7 +72,7 @@ do {
     Write-Host "Disk:       $(Format-Bytes $Status.diskUsedBytes) used / $(Format-Bytes $Status.diskTotalBytes) ($($Status.diskUsedPercent)%)"
     Write-Host "Free:       $(Format-Bytes $Status.diskFreeBytes)"
     if ($Status.diskFreeBelowMinimum) {
-      Write-Host "Disk guard: LOW SPACE ($(Format-Bytes $Status.diskFreeBytes) free; minimum $($Status.diskMinimumFreeGiB) GiB)" -ForegroundColor Red
+      Write-Host "Disk guard: LOW_STORAGE/DEGRADED ($(Format-Bytes $Status.diskFreeBytes) free; minimum $($Status.diskMinimumFreeGiB) GiB)" -ForegroundColor Red
     }
     else {
       Write-Host "Disk guard: READY ($(Format-Bytes $Status.diskFreeBytes) free; minimum $($Status.diskMinimumFreeGiB) GiB)" -ForegroundColor Green

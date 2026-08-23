@@ -126,6 +126,71 @@ function Set-QbittorrentPreferences {
   Invoke-WebRequest @Request | Out-Null
 }
 
+function Get-QbittorrentTorrents {
+  param(
+    [Parameter(Mandatory = $true)]
+    [Microsoft.PowerShell.Commands.WebRequestSession]$Session,
+    [string]$BaseUri = "http://127.0.0.1:8080"
+  )
+
+  $NormalizedBaseUri = $BaseUri.TrimEnd('/')
+  $Request = @{
+    Uri = "$NormalizedBaseUri/api/v2/torrents/info"
+    Method = "Get"
+    WebSession = $Session
+    Headers = @{ Referer = "$NormalizedBaseUri/" }
+    TimeoutSec = 15
+  }
+  $Result = Invoke-RestMethod @Request
+  if ($Result -is [System.Array]) {
+    return $Result
+  }
+  if ($null -eq $Result) {
+    return @()
+  }
+  return @($Result)
+}
+
+function Invoke-QbittorrentTorrentAction {
+  param(
+    [Parameter(Mandatory = $true)]
+    [Microsoft.PowerShell.Commands.WebRequestSession]$Session,
+    [Parameter(Mandatory = $true)]
+    [ValidateSet("pause", "resume", "addTags", "removeTags")]
+    [string]$Action,
+    [Parameter(Mandatory = $true)]
+    [string[]]$Hashes,
+    [string]$Tag,
+    [string]$BaseUri = "http://127.0.0.1:8080"
+  )
+
+  $Hashes = @($Hashes | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+  if ($Hashes.Count -eq 0) {
+    return
+  }
+
+  $NormalizedBaseUri = $BaseUri.TrimEnd('/')
+  $Body = @{ hashes = ($Hashes -join '|') }
+  if ($Action -in @("addTags", "removeTags")) {
+    if ([string]::IsNullOrWhiteSpace($Tag)) {
+      throw "qBittorrent torrent tag action requires a tag."
+    }
+    $Body.tags = $Tag
+  }
+
+  $Request = @{
+    Uri = "$NormalizedBaseUri/api/v2/torrents/$Action"
+    Method = "Post"
+    Body = $Body
+    ContentType = "application/x-www-form-urlencoded"
+    WebSession = $Session
+    Headers = @{ Referer = "$NormalizedBaseUri/" }
+    TimeoutSec = 15
+    UseBasicParsing = $true
+  }
+  Invoke-WebRequest @Request | Out-Null
+}
+
 function Get-QbittorrentSecurityPolicy {
   param([string]$InterfaceName = "tun0")
 

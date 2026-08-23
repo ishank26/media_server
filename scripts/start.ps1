@@ -189,6 +189,12 @@ if ($HardenExit -ne 0) {
   Fail-PrivacyStart "qBittorrent security policy enforcement failed. Containers were left running for diagnosis."
 }
 
+Write-Host "Enforcing qBittorrent low-storage admission policy..."
+$QbitStorageGuardExit = Invoke-RepositoryPowerShell -ScriptPath (Join-Path $PSScriptRoot "enforce-qbittorrent-storage-guard.ps1")
+if ($QbitStorageGuardExit -ne 0) {
+  Fail-PrivacyStart "qBittorrent low-storage admission policy enforcement failed. Containers were left running for diagnosis."
+}
+
 if ($SkipPrivacyVerification) {
   Write-Host ""
   Write-Host "WARNING: UNSAFE DIAGNOSTIC MODE"
