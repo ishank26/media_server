@@ -122,7 +122,7 @@ Verify both the Seerr HTTPS route and the Plex TCP forwarder:
 .\scripts\test-tailscale-access.ps1
 ```
 
-In Plex, add the shown tailnet address with port `32400` under **Settings > Network > Custom server access URLs**, then test from a Tailscale-connected client. Playback should report **Direct** rather than Indirect/Relay when codec and bandwidth allow it.
+`start.ps1` reconciles the current tailnet address into Plex's **Custom server access URLs** while preserving any existing URLs. It also enables event-driven scans plus a 30-minute periodic scan fallback. Validate with `scripts/test-plex-library-policy.ps1`, then test from a Tailscale-connected client. Playback should report **Direct** rather than Indirect/Relay when codec and bandwidth allow it.
 
 Do not use Tailscale Funnel, a router port-forward, or `PLEX_BIND_IP=0.0.0.0` for this path.
 

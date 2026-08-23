@@ -1,0 +1,87 @@
+[CmdletBinding()]
+param()
+
+$ErrorActionPreference = "Stop"
+
+. "$PSScriptRoot\common.ps1"
+
+function Get-DockerPlexPreferences([string]$Docker) {
+  $Preferences = & $Docker exec plex sh -lc 'cat /config/Library/Application\ Support/Plex\ Media\ Server/Preferences.xml'
+  if ($LASTEXITCODE -ne 0) {
+    throw "Could not read Docker Plex preferences."
+  }
+  return ($Preferences -join "`n")
+}
+
+try {
+  $Docker = Get-DockerCommand
+  $PlexHost = (Get-MediaServerEnv)['PLEX_BIND_IP']
+  if ([string]::IsNullOrWhiteSpace($PlexHost)) {
+    throw "PLEX_BIND_IP is not configured."
+  }
+
+  $PreferencesText = Get-DockerPlexPreferences -Docker $Docker
+  $TokenMatch = [regex]::Match($PreferencesText, 'PlexOnlineToken="(?<token>[^"]+)"')
+  if (-not $TokenMatch.Success) {
+    throw "Docker Plex has no server token available for local validation."
+  }
+  $Token = $TokenMatch.Groups['token'].Value
+  $TokenQuery = [uri]::EscapeDataString($Token)
+  $BaseUri = "http://$PlexHost`:32400"
+
+  $Tailscale = Get-Command tailscale -ErrorAction SilentlyContinue
+  if (-not $Tailscale) {
+    throw "Tailscale CLI is required to validate Plex's private custom access URL."
+  }
+  $TailnetIp = ((& $Tailscale.Source ip -4 | Select-Object -First 1) | Out-String).Trim()
+  if ($TailnetIp -notmatch '^100\.') {
+    throw "Tailscale IPv4 address is unavailable."
+  }
+  $TailnetUrl = "http://$TailnetIp`:32400"
+
+  $Identity = Invoke-WebRequest -UseBasicParsing -Uri "$BaseUri/identity"
+  if ($Identity.StatusCode -ne 200) {
+    throw "Plex identity endpoint did not return HTTP 200."
+  }
+  Write-Host "[PASS] PLEX_IDENTITY_RESPONDS"
+
+  [xml]$PreferencesXml = $PreferencesText
+  $ExpectedPreferences = @{
+    FSEventLibraryUpdatesEnabled = '1'
+    FSEventLibraryPartialScanEnabled = '1'
+    ScheduledLibraryUpdatesEnabled = '1'
+    ScheduledLibraryUpdateInterval = '1800'
+  }
+  $PreferenceMismatches = @($ExpectedPreferences.Keys | Where-Object { $PreferencesXml.Preferences.GetAttribute($_) -ne $ExpectedPreferences[$_] })
+  if ($PreferenceMismatches.Count -gt 0) {
+    throw "Plex automatic/periodic library scan policy drifted: $($PreferenceMismatches -join ', ')."
+  }
+  Write-Host "[PASS] PLEX_AUTOMATIC_LIBRARY_SCANS_ENABLED"
+  Write-Host "[PASS] PLEX_PERIODIC_LIBRARY_SCAN_FALLBACK_ENABLED"
+
+  $CustomConnectionsUri = "$BaseUri/:/prefs/get?id=customConnections&X-Plex-Token=$TokenQuery"
+  $CustomConnections = [string](@((Invoke-RestMethod -Headers @{ Accept = 'application/json' } -Uri $CustomConnectionsUri).MediaContainer.Setting | Select-Object -First 1)[0].value)
+  if (@($CustomConnections -split ',' | ForEach-Object { $_.Trim().TrimEnd('/') }) -notcontains $TailnetUrl) {
+    throw "Plex has not published its current Tailscale custom access URL."
+  }
+  Write-Host "[PASS] PLEX_TAILNET_CUSTOM_ACCESS_URL"
+
+  [xml]$Sections = (Invoke-WebRequest -UseBasicParsing -Uri "$BaseUri/library/sections?X-Plex-Token=$TokenQuery").Content
+  $MoviePaths = @($Sections.MediaContainer.Directory | Where-Object { $_.type -eq 'movie' } | ForEach-Object { $_.Location | ForEach-Object { $_.path } })
+  $TvPaths = @($Sections.MediaContainer.Directory | Where-Object { $_.type -eq 'show' } | ForEach-Object { $_.Location | ForEach-Object { $_.path } })
+  if ('/data/media/movies' -notin $MoviePaths) {
+    throw "Docker Plex movie library does not include /data/media/movies."
+  }
+  Write-Host "[PASS] PLEX_MOVIE_LIBRARY_ROOT"
+  if ('/data/media/tv' -notin $TvPaths) {
+    throw "Docker Plex TV library does not include /data/media/tv."
+  }
+  Write-Host "[PASS] PLEX_TV_LIBRARY_ROOT"
+
+  Write-Host "ALL PLEX LIBRARY POLICY CHECKS PASSED"
+  exit 0
+}
+catch {
+  Write-Error "Plex library policy test failed: $($_.Exception.Message)"
+  exit 1
+}

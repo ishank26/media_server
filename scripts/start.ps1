@@ -221,6 +221,12 @@ else {
   Write-Host "PRIVACY GATE PASSED"
 }
 
+Write-Host "Enforcing Plex library-scan and private-access policy..."
+$PlexPolicyExit = Invoke-RepositoryPowerShell -ScriptPath (Join-Path $PSScriptRoot "harden-plex-policy.ps1")
+if ($PlexPolicyExit -ne 0) {
+  throw "Plex library-scan and private-access policy enforcement failed. Containers were left running for diagnosis."
+}
+
 Write-Host "qBittorrent:   http://localhost:$QbitPort"
 Write-Host "SABnzbd:        http://localhost:8081"
 Write-Host "Bindery:        http://localhost:8787"

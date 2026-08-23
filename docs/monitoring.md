@@ -62,6 +62,16 @@ The Arr policy test makes the complete request-to-import contract explicit witho
 .\scripts\test-arr-policy.ps1
 ```
 
+## Plex import visibility
+
+Plex has both event-driven library scanning and a 30-minute periodic scan fallback enabled. The periodic setting is deliberate: Docker Desktop's Windows bind mounts may not consistently propagate filesystem-change events, while event-driven partial scans still make ordinary imports visible quickly.
+
+Validate the Docker Plex server identity, scan policy, and exact movie/TV library roots without printing its server token or library titles:
+
+```powershell
+.\scripts\test-plex-library-policy.ps1
+```
+
 ## First-time monitoring setup
 
 From the repository root:
