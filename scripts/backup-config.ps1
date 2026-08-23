@@ -36,6 +36,19 @@ try {
       Copy-Item -LiteralPath $_.FullName -Destination $StagedConfig -Recurse -Force
     }
 
+  # Seerr keeps a live machine-log stream beneath its config directory. Those
+  # logs are runtime telemetry rather than restorable configuration and may be
+  # unreadable while the service is running, which would make Compress-Archive
+  # fail after an otherwise safe staging pass.
+  foreach ($RuntimeLogPath in @(
+    (Join-Path $StagedConfig "seerr\logs"),
+    (Join-Path $StagedConfig "seerr-plex\logs")
+  )) {
+    if (Test-Path -LiteralPath $RuntimeLogPath) {
+      Remove-Item -LiteralPath $RuntimeLogPath -Recurse -Force -ErrorAction Stop
+    }
+  }
+
   $SecretPaths = @(
     (Join-Path $StagedConfig "gluetun\wireguard\wg0.conf"),
     (Join-Path $StagedConfig "gluetun\auth")
