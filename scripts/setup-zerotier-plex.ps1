@@ -108,6 +108,15 @@ function Remove-FirewallRules {
     Remove-NetFirewallRule -ErrorAction SilentlyContinue
 }
 
+# Tailscale Serve is the single supported private-access plane. Leaving this
+# legacy setup path executable would let a routine run create a second private
+# listener alongside it, making Plex client routing and incident response
+# ambiguous. Retain only the explicit -Remove path below for cleanup of an
+# already-existing legacy deployment.
+if (-not $Remove) {
+  throw "ZeroTier Plex activation is retired. Tailscale Serve is authoritative; use scripts/test-tailscale-access.ps1 to validate it. Run this script only with -Remove to clean up an existing legacy ZeroTier forwarding rule."
+}
+
 Assert-Administrator
 
 $PreviousState = $null

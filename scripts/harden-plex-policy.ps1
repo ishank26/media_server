@@ -68,7 +68,17 @@ try {
   $CurrentCustomConnections = [string](@((Invoke-RestMethod -Headers $Headers -Uri $CustomConnectionsUri).MediaContainer.Setting | Select-Object -First 1)[0].value)
   $CustomUrls = New-Object System.Collections.Generic.List[string]
   foreach ($Url in @($CurrentCustomConnections -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
-    $CustomUrls.Add($Url)
+    $NormalizedUrl = $Url.TrimEnd('/')
+    # A Tailscale node IP can change.  Plex treats stale custom URLs as viable
+    # connection candidates, which causes needless indirect/relay fallbacks.
+    # Preserve all non-tailnet entries and only retain the active 100.x:32400
+    # Tailscale endpoint managed by this stack.
+    if ($NormalizedUrl -match '^http://100\.(?:\d{1,3}\.){2}\d{1,3}:32400$' -and $NormalizedUrl -ne $TailnetUrl) {
+      continue
+    }
+    if ($CustomUrls -notcontains $NormalizedUrl) {
+      $CustomUrls.Add($NormalizedUrl)
+    }
   }
   if (@($CustomUrls | ForEach-Object { $_.TrimEnd('/') }) -notcontains $TailnetUrl) {
     $CustomUrls.Add($TailnetUrl)

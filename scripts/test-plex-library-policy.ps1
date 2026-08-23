@@ -65,6 +65,13 @@ try {
     throw "Plex has not published its current Tailscale custom access URL."
   }
   Write-Host "[PASS] PLEX_TAILNET_CUSTOM_ACCESS_URL"
+  $StaleTailnetUrls = @($CustomConnections -split ',' | ForEach-Object { $_.Trim().TrimEnd('/') } | Where-Object {
+    $_ -match '^http://100\.(?:\d{1,3}\.){2}\d{1,3}:32400$' -and $_ -ne $TailnetUrl
+  })
+  if ($StaleTailnetUrls.Count -gt 0) {
+    throw "Plex retains $($StaleTailnetUrls.Count) stale Tailscale custom access URL(s)."
+  }
+  Write-Host "[PASS] PLEX_NO_STALE_TAILNET_CUSTOM_ACCESS_URLS"
 
   [xml]$Sections = (Invoke-WebRequest -UseBasicParsing -Uri "$BaseUri/library/sections?X-Plex-Token=$TokenQuery").Content
   $MoviePaths = @($Sections.MediaContainer.Directory | Where-Object { $_.type -eq 'movie' } | ForEach-Object { $_.Location | ForEach-Object { $_.path } })

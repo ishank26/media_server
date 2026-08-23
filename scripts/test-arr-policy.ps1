@@ -140,6 +140,7 @@ try {
   }
 
   Test-ArrServicePolicy -Service 'radarr' -Port 7878 -LibraryEndpoint 'movie' -RequiredClients @(
+    @{ Implementation = 'QBittorrent'; FieldName = 'movieCategory'; Category = 'radarr' },
     @{ Implementation = 'Sabnzbd'; FieldName = 'movieCategory'; Category = 'radarr' }
   )
   Test-ArrServicePolicy -Service 'sonarr' -Port 8989 -LibraryEndpoint 'series' -RequiredClients @(
