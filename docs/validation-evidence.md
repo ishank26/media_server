@@ -4,8 +4,8 @@ This sanitized record covers the Windows + Docker Desktop host on 2026-08-23. A 
 
 ## Current state
 
-- Free space on the `MEDIA_SERVER_ROOT` volume: approximately 7.87 GiB; production reserve: 200 GiB.
-- One explicit, nonpersistent 5 GiB abort floor was used only for the legal torrent acceptance test. The real 200 GiB production guard was restored and verified after every transition.
+- Free space on the `MEDIA_SERVER_ROOT` volume: approximately 12.4 GiB; production reserve: 200 GiB.
+- One explicit, nonpersistent 5 GiB abort floor was used only for bounded legal torrent acceptance tests. The real 200 GiB production guard was restored and verified after every transition.
 - qBittorrent admission is stopped at the production threshold and SABnzbd's unrelated queue remains paused. No large queued job was resumed.
 - The legal low-quality test movie is retained in the Radarr library, assigned the normal HD profile, and unmonitored so it cannot trigger a future grab.
 
@@ -24,6 +24,7 @@ This sanitized record covers the Windows + Docker Desktop host on 2026-08-23. A 
 | SAB paths and disk safety | PASS | `scripts/test-sabnzbd-storage-policy.ps1 -MinimumDownloadFreeGiB 200`: exact `download_dir=/data/downloads/incomplete`, `complete_dir=/data/downloads/complete`, both 200 GiB guards, auto-recovery, categories, and paused queue. |
 | Arr / Prowlarr policy | PASS | `scripts/test-arr-policy.ps1`: indexer sync/search, category mapping, both clients, completed handling, hardlinks, import free-space checks, HD-or-better profiles, and no upgrade loops. |
 | Torrent transfer → import → scan | PASS (partial provenance) | A Creative Commons *Elephants Dream* file was limited to 64.66 MiB, downloaded through qBittorrent/Gluetun, completed and seeded. Radarr imported/scanned it at `/data/media/movies/Elephants Dream (2006)` and a Windows hardlink was verified at source and library paths. Its public Internet Archive Prowlarr indexer test timed out, so the torrent was injected directly to qB with category `radarr`; an Arr-originated public-indexer grab remains external. |
+| Torrent speed trend and quality controls | PASS (bounded public source) | An additional 44.9 MiB selected legal file completed in 16 one-second samples: four seconds of source discovery, then qBittorrent reported 2.7–3.9 MiB/s sustained with a 3.88 MiB/s peak and 2.93 MiB/s mean active rate. Global download/upload limits were unlimited and alternative limits were off; conservative 3-download/5-torrent queue limits and asynchronous disk I/O did not constrain the single job. Public web seeds and trackers supplied the content. qBittorrent correctly reports `firewalled` because Proton forwarding is intentionally disabled; no VPN or queue control was weakened. Arr's production profiles remain HD-or-better; the retained 640×360 legal test artifact remains unmonitored. |
 | Usenet request → unpack → import → scan | BLOCKED | Same storage floor; SAB's unrelated 316 GiB queue remains paused. Requires one authorized bounded item only. |
 | Books: Bindery → indexer → SAB → import → metadata | BLOCKED | Bindery/SAB isolation, category, and mounts are proven, but authenticated search/handoff and a legal small payload require storage above 15 GiB and an authorized result. |
 | Paths, mounts, and hardlinks | PASS | Final qB and SAB tests prove canonical paths; containment proves mount boundaries. `fsutil hardlink list` verified the legal completed file at both qB source and Radarr library paths. |
