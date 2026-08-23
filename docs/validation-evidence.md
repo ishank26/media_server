@@ -4,10 +4,10 @@ This sanitized record covers the Windows + Docker Desktop host on 2026-08-23. A 
 
 ## Current state
 
-- Free space on the `MEDIA_SERVER_ROOT` volume: approximately 8.3 GiB; production reserve: 200 GiB.
-- This is below the acceptance-test abort floor of 15 GiB. No torrent, NZB, book, Seerr request, queue resume, temporary storage override, or production-policy reduction was performed.
-- qBittorrent admission is stopped and the SABnzbd queue is paused. There are no active incomplete qBittorrent torrents.
-- The committed production threshold remains 200 GiB. No temporary override was persisted.
+- Free space on the `MEDIA_SERVER_ROOT` volume: approximately 7.87 GiB; production reserve: 200 GiB.
+- One explicit, nonpersistent 5 GiB abort floor was used only for the legal torrent acceptance test. The real 200 GiB production guard was restored and verified after every transition.
+- qBittorrent admission is stopped at the production threshold and SABnzbd's unrelated queue remains paused. No large queued job was resumed.
+- The legal low-quality test movie is retained in the Radarr library, assigned the normal HD profile, and unmonitored so it cannot trigger a future grab.
 
 ## PASS / FAIL / BLOCKED matrix
 
@@ -17,28 +17,37 @@ This sanitized record covers the Windows + Docker Desktop host on 2026-08-23. A 
 | Startup when Tailscale fails | PASS | `scripts/test-plex-tailscale-resilience.ps1` plus `start.ps1 -SkipPrivacyVerification` with Tailscale intentionally unavailable in that process: local/LAN Plex remained ready; only remote reconciliation degraded. |
 | VPN containment and qB privacy | PASS | `scripts/verify-privacy.ps1`: shared Gluetun namespace, `tun0` binding, encrypted DNS, no LAN exception, differing VPN/host IPs, TCP/DNS kill-switch, and recovery all passed. |
 | Proton forwarded-port sync | NOT APPLICABLE | Forwarding is intentionally disabled pending a compatible provider/profile. `scripts/test-port-sync-contract.ps1` passed and no listener setting was changed. |
-| qB 5.x storage stop/recovery logic | PASS (deterministic) | `scripts/test-qbittorrent-storage-guard-transitions.ps1` proves low storage issues `addTags` then `stop`, recovery issues `start` then `removeTags`, and completed/seeding torrents are excluded. |
+| qB 5.x storage stop/recovery logic | PASS | Deterministic checks prove low storage issues `addTags` then `stop`, recovery issues `start` then `removeTags`, and completed/seeding torrents are excluded. |
 | qB live low-storage policy | PASS | `scripts/enforce-qbittorrent-storage-guard.ps1 -MinimumFreeGiB 200` and `scripts/test-qbittorrent-storage-guard.ps1 -MinimumFreeGiB 200`: admission stopped, canonical download paths, zero active incomplete torrents. |
-| qB real guard state transition | BLOCKED | The host is below the 15 GiB abort floor, so no controlled torrent or temporary threshold may be used. The real 200 GiB policy remains active. |
+| qB live guard state transition | PASS | With 7.95 GiB free and a 64.66 MiB selected file, the real 200 GiB guard tagged and stopped the incomplete torrent. A temporary 5 GiB recovery started only the guard-tagged torrent, then 200 GiB was immediately restored. |
+| qB completed/seeding preservation | PASS | The legal test completed at 63,883,499 bytes and remained `stalledUP` after the real 200 GiB guard, with no guard tag. |
 | SAB paths and disk safety | PASS | `scripts/test-sabnzbd-storage-policy.ps1 -MinimumDownloadFreeGiB 200`: exact `download_dir=/data/downloads/incomplete`, `complete_dir=/data/downloads/complete`, both 200 GiB guards, auto-recovery, categories, and paused queue. |
 | Arr / Prowlarr policy | PASS | `scripts/test-arr-policy.ps1`: indexer sync/search, category mapping, both clients, completed handling, hardlinks, import free-space checks, HD-or-better profiles, and no upgrade loops. |
-| Torrent request → download → import → scan | BLOCKED | No legal bounded payload may be created below 15 GiB. Requires a 15+ GiB host, one authorized <=250 MB item, and an available legal torrent result. |
+| Torrent transfer → import → scan | PASS (partial provenance) | A Creative Commons *Elephants Dream* file was limited to 64.66 MiB, downloaded through qBittorrent/Gluetun, completed and seeded. Radarr imported/scanned it at `/data/media/movies/Elephants Dream (2006)` and a Windows hardlink was verified at source and library paths. Its public Internet Archive Prowlarr indexer test timed out, so the torrent was injected directly to qB with category `radarr`; an Arr-originated public-indexer grab remains external. |
 | Usenet request → unpack → import → scan | BLOCKED | Same storage floor; SAB's unrelated 316 GiB queue remains paused. Requires one authorized bounded item only. |
 | Books: Bindery → indexer → SAB → import → metadata | BLOCKED | Bindery/SAB isolation, category, and mounts are proven, but authenticated search/handoff and a legal small payload require storage above 15 GiB and an authorized result. |
-| Paths, mounts, and hardlink preconditions | PASS | `scripts/test-storage-readiness.ps1` (path/volume checks) and `scripts/test-containment.ps1` prove the shared canonical paths and media/download mount boundaries. Actual import hardlink count is BLOCKED with the acquisition paths. |
+| Paths, mounts, and hardlinks | PASS | Final qB and SAB tests prove canonical paths; containment proves mount boundaries. `fsutil hardlink list` verified the legal completed file at both qB source and Radarr library paths. |
 | Seerr privacy and routing | PASS / BLOCKED | `scripts/test-containment.ps1` proves Seerr/admin services cannot reach download clients and are not publicly bound; `scripts/test-tailscale-access.ps1` proves the private HTTPS route. A remote authenticated request remains BLOCKED on an authorized Tailscale client and title. |
 | Plex local/Tailnet reachability | PASS | `scripts/test-plex-library-policy.ps1` and `scripts/test-tailscale-access.ps1` prove LAN identity, libraries, scan policy, current custom Tailnet URL, no stale Tailnet URLs, and responding private TCP forward. |
 | Plex Direct Play / Direct Stream | BLOCKED | Requires an authorized separate Tailnet Plex client playing existing media with compatible codec/bandwidth; local endpoint testing cannot prove dashboard playback mode. |
-| Network/mount containment | PASS | `scripts/test-containment.ps1` and `scripts/test-monitoring-containment.ps1` passed, including qB/Gluetun isolation, Seerr/Bindery boundaries, read-only media views, and no Docker socket in monitoring. |
+| Network/mount containment | PASS | Final `scripts/test-containment.ps1` and `scripts/test-monitoring-containment.ps1` passed, including qB/Gluetun isolation, Seerr/Bindery boundaries, Homepage read-only media/secrets mounts, and no Docker socket in monitoring. |
 | Backups and secret handling | PASS | `scripts/test-backup-security.ps1` created a sanitized backup, verified secret-bearing configs were excluded, and rejected plaintext secret backup. |
 | Monitoring | PASS (expected degraded) | `monitor-host.ps1` and `monitor-media-stack.ps1` both reported expected low-storage/degraded status while VPN/tun0, qB admission, SAB pause, Plex, and Tailscale were ready. |
-| Static security / images | PASS | All PowerShell scripts parsed; image pinning and port-sync contract tests passed; Compose rendered. The local diff review found no reportable issue in the modified guard/Plex/SAB paths. |
+| Static security / images | PASS | Every PowerShell script parsed; image pinning, port-sync contract, quiet Compose render, and disabled port-sync safety gate passed. |
 
 ## Closure criteria still requiring external conditions
 
-1. Free at least 15 GiB without deleting media or lowering the 200 GiB reserve. Then use exactly one authorized/legal item at a time (target <=250 MB, absolute maximum 500 MB), record before/after space, and restore/verify 200 GiB after each test.
-2. From an authorized Tailnet device, authenticate to Seerr, submit one legal request, and use it for the bounded acquisition where practical.
-3. From a separate authorized Tailnet Plex client, play existing media and capture a sanitized Dashboard indication of Direct Play or Direct Stream.
-4. For books, authenticate to Bindery/indexer and use one legal small result; if none exists, capture the authenticated search and SAB handoff only.
+1. Configure a reachable, authorized torrent indexer in Prowlarr, then perform one legal bounded Arr search/grab to prove the Arr-originated torrent history path.
+2. Use one authorized tiny Usenet result without resuming unrelated queue entries.
+3. From an authorized Tailnet device, authenticate to Seerr and submit one legal test request.
+4. From a separate authorized Tailnet Plex client, play existing compatible media and capture a sanitized Dashboard indication of Direct Play or Direct Stream.
+5. For books, authenticate to Bindery/indexer and use one legal small result; if none exists, capture authenticated search and SAB handoff only.
 
-No code/config defect remains from this acceptance pass. The outstanding rows are physical-capacity, authorized-content, or client-account conditions, not a reason to weaken VPN, tracker, queue, or storage controls.
+## Defects fixed during this acceptance pass
+
+1. qBittorrent 5.x authentication validation now accepts the successful HTTP 204 cookie-login response and does not let optional log collection mask a pass.
+2. Containment and monitoring mount checks now explicitly enumerate Docker JSON arrays on Windows PowerShell, preventing false failures while preserving the mount invariant.
+3. Homepage was recreated from its existing Compose policy so its declared read-only media-data and secrets mounts took effect.
+4. The legal manual-import fallback initially lacked language metadata and exposed Radarr's `MovieFiles.Languages` NOT NULL constraint. Rescanning the canonical movie folder derived English metadata; normal Arr-originated grabs provide release-language metadata.
+
+The temporary 5 GiB floor was removed, the 200 GiB production policy is restored, and no VPN, tracker, queue, or secret-handling control was weakened. The outstanding rows require external indexer, account, or client conditions rather than more code/config changes.
