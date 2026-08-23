@@ -1,44 +1,44 @@
-# Validation evidence matrix
+# PR #27 acceptance evidence
 
-This is the sanitized acceptance record for the Windows + Docker Desktop integration host on 2026-08-23. It intentionally records blocked or unrun checks as such; an unrun check is never represented as PASS.
+This sanitized record covers the Windows + Docker Desktop host on 2026-08-23. A check is never represented as passing unless it was run; blocked external/client actions remain blocked.
 
-## Current operating state
+## Current state
 
-- Windows volume containing `MEDIA_SERVER_ROOT`: approximately 18.7 GiB free of 932.8 GiB; policy reserve: 200 GiB.
-- Overall state: `DEGRADED` / `LOW_STORAGE`.
-- SABnzbd queue: paused. qBittorrent new-torrent admission: paused. No active incomplete qBittorrent torrents were present.
-- No media, downloads, queues, tracker settings, or credentials were deleted or reset during this validation.
+- Free space on the `MEDIA_SERVER_ROOT` volume: approximately 8.3 GiB; production reserve: 200 GiB.
+- This is below the acceptance-test abort floor of 15 GiB. No torrent, NZB, book, Seerr request, queue resume, temporary storage override, or production-policy reduction was performed.
+- qBittorrent admission is stopped and the SABnzbd queue is paused. There are no active incomplete qBittorrent torrents.
+- The committed production threshold remains 200 GiB. No temporary override was persisted.
 
-## Evidence
+## PASS / FAIL / BLOCKED matrix
 
-| Invariant | Authoritative check | Result | Classification / boundary |
-| --- | --- | --- | --- |
-| Docker Compose topology | `docker compose config --quiet` | PASS | Current Compose is valid. |
-| WSL2/Docker Desktop runtime | `wsl --status`, `docker version`, and `docker ps` | PASS | WSL default version is 2; Docker Engine 29.6.1 and all declared containers were running. |
-| Docker Desktop service state | `scripts/start.ps1 -SkipPrivacyVerification` | PASS | Containers remained running; the newly added qBittorrent storage guard executed. This intentionally did not rerun the unrelated full kill-switch suite. |
-| qBittorrent/Gluetun privacy | `scripts/verify-privacy.ps1` earlier in this integration session | PASS | Full namespace, kill-switch, DNS, WebUI, and recovery suite passed before the storage/Arr/Plex-only changes. |
-| qBittorrent admission at low storage | `scripts/test-qbittorrent-storage-guard.ps1 -MinimumFreeGiB 200` | PASS | Canonical paths have no drift; new admission is stopped and there are no active incomplete torrents. Completed/seeding work is not selected by the guard. |
-| SABnzbd disk safety | `scripts/test-sabnzbd-storage-policy.ps1 -MinimumDownloadFreeGiB 200` | PASS | Both temporary-download and completed/unpack guards are at least 200 GiB; full-disk recovery is enabled; queue is paused. |
-| Host degraded reporting | `scripts/monitor-host.ps1 -Json -MinimumFreeGiB 200 -FailOnLowDisk` | PASS (expected exit 2) | Reports `diskState=LOW_STORAGE` and `stackState=DEGRADED`. |
-| Cross-service operational reporting | `scripts/monitor-media-stack.ps1 -Json -MinimumFreeGiB 200 -FailOnDegraded` | PASS (expected exit 2) | Disk is degraded while Gluetun/tun0, qB admission pause, SAB pause, Plex, and Tailscale TCP forwarding are ready. |
-| Storage readiness | `scripts/test-storage-readiness.ps1` at 200 GiB / 1 GiB | FAIL-CLOSED / PASS | Correctly refuses the 200-GiB threshold and confirms all paths share one Windows volume at the non-policy diagnostic threshold. |
-| Arr request-to-import contract | `scripts/test-arr-policy.ps1` | PASS | Prowlarr full-sync, search-capable indexers, completed handling, hardlinks, import free-space checks, non-upgrading HD-or-better profiles, and both qBittorrent + SABnzbd clients/categories for Radarr and Sonarr. |
-| Arr-to-qBittorrent reachability | Radarr and Sonarr download-client connection tests | PASS | Both use the Gluetun service endpoint; protected credentials were used only in process and not emitted. |
-| Plex library and private URL policy | `scripts/test-plex-library-policy.ps1` | PASS | Docker Plex identity, exact movie/TV roots, event+periodic scans, current Tailscale custom URL, and no stale `100.x.x.x:32400` entries. |
-| Tailnet access | `scripts/test-tailscale-access.ps1` | PASS | Tailnet running; Seerr HTTPS Serve and Plex TCP forward configured and responding. |
-| Image policy | `scripts/test-image-pinning.ps1` | PASS | Gluetun and qBittorrent use documented immutable digests; remaining image pinning debt is documented in `container-versions.md`. |
-| Backup secrecy | `scripts/test-backup-security.ps1` earlier in this integration session | PASS | Sanitized backup excludes external secrets, SABnzbd and Bindery secret-bearing configuration, and live Seerr logs. |
-| Network/mount containment | `scripts/test-containment.ps1` and `scripts/test-monitoring-containment.ps1` earlier in this integration session | PASS | Download, library, book, monitoring, and Docker-socket boundaries were validated. |
-
-## Deliberately unclaimed behavior
-
-| Area | Status | Why / required next evidence |
+| Area | Result | Authoritative validation / evidence |
 | --- | --- | --- |
-| Real torrent or Usenet download, import, and throughput classification | BLOCKED by storage | The 200-GiB safety reserve is not met. Do not resume queues, force downloads, lower the guard, or create a synthetic large job. After capacity is restored, use one small authorized item and classify any poor rate as NETWORK, VPN, PORT FORWARDING, TRACKER, SWARM, QBITTORRENT, DISK, CPU, MEMORY, DOCKER/WSL, or QUEUE from the relevant live metrics. |
-| qBittorrent storage-guard recovery | BLOCKED by storage | Recovery is designed to restore the prior admission setting and resume only guard-tagged incomplete torrents, but it must be witnessed only after the real 200-GiB threshold is met. Simulating recovery by lowering the live threshold would weaken the current safety policy. |
-| Proton forwarded-port synchronization | NOT APPLICABLE / BLOCKED by provider profile | Port forwarding is explicitly disabled. The kill-switch remains fail-closed; do not enable forwarding until a compatible Proton profile has been verified, then run the existing port-sync contract and live forwarded-port check. |
-| Private-tracker announce, ratio, H&R, and swarm health | BLOCKED by authorized tracker activity | No live private-torrent tracker job was exercised. Do not manufacture tracker traffic or alter ratio/seeding rules. |
-| Seerr remote authenticated request | BLOCKED by user-owned tailnet account and authorized title | Tailnet routing is proven, but submitting a real request requires an authorized remote client and a title the operator is entitled to obtain. |
-| Plex remote Direct playback | BLOCKED by external client | The TCP forward and server policy are proven locally. Confirm **Direct** (not Indirect/Relay) from a separate authorized Tailscale-connected Plex client using existing media. |
-| Bindery search → indexer → SAB → import → metadata/library | BLOCKED by Bindery/indexer credentials and storage | Container isolation, mount mapping, SAB `books` category, and secret backup boundary are proven; no book acquisition was run. |
-| WSL restart persistence | BLOCKED by disruptive host action | Docker Desktop and the current Compose runtime are healthy. A full WSL/Docker Desktop restart was not performed because it would interrupt healthy services and does not address the active low-storage incident. |
+| Docker / WSL runtime and Compose | PASS | `docker compose config --quiet`; normal `scripts/start.ps1`; every declared container running and Gluetun healthy. |
+| Startup when Tailscale fails | PASS | `scripts/test-plex-tailscale-resilience.ps1` plus `start.ps1 -SkipPrivacyVerification` with Tailscale intentionally unavailable in that process: local/LAN Plex remained ready; only remote reconciliation degraded. |
+| VPN containment and qB privacy | PASS | `scripts/verify-privacy.ps1`: shared Gluetun namespace, `tun0` binding, encrypted DNS, no LAN exception, differing VPN/host IPs, TCP/DNS kill-switch, and recovery all passed. |
+| Proton forwarded-port sync | NOT APPLICABLE | Forwarding is intentionally disabled pending a compatible provider/profile. `scripts/test-port-sync-contract.ps1` passed and no listener setting was changed. |
+| qB 5.x storage stop/recovery logic | PASS (deterministic) | `scripts/test-qbittorrent-storage-guard-transitions.ps1` proves low storage issues `addTags` then `stop`, recovery issues `start` then `removeTags`, and completed/seeding torrents are excluded. |
+| qB live low-storage policy | PASS | `scripts/enforce-qbittorrent-storage-guard.ps1 -MinimumFreeGiB 200` and `scripts/test-qbittorrent-storage-guard.ps1 -MinimumFreeGiB 200`: admission stopped, canonical download paths, zero active incomplete torrents. |
+| qB real guard state transition | BLOCKED | The host is below the 15 GiB abort floor, so no controlled torrent or temporary threshold may be used. The real 200 GiB policy remains active. |
+| SAB paths and disk safety | PASS | `scripts/test-sabnzbd-storage-policy.ps1 -MinimumDownloadFreeGiB 200`: exact `download_dir=/data/downloads/incomplete`, `complete_dir=/data/downloads/complete`, both 200 GiB guards, auto-recovery, categories, and paused queue. |
+| Arr / Prowlarr policy | PASS | `scripts/test-arr-policy.ps1`: indexer sync/search, category mapping, both clients, completed handling, hardlinks, import free-space checks, HD-or-better profiles, and no upgrade loops. |
+| Torrent request → download → import → scan | BLOCKED | No legal bounded payload may be created below 15 GiB. Requires a 15+ GiB host, one authorized <=250 MB item, and an available legal torrent result. |
+| Usenet request → unpack → import → scan | BLOCKED | Same storage floor; SAB's unrelated 316 GiB queue remains paused. Requires one authorized bounded item only. |
+| Books: Bindery → indexer → SAB → import → metadata | BLOCKED | Bindery/SAB isolation, category, and mounts are proven, but authenticated search/handoff and a legal small payload require storage above 15 GiB and an authorized result. |
+| Paths, mounts, and hardlink preconditions | PASS | `scripts/test-storage-readiness.ps1` (path/volume checks) and `scripts/test-containment.ps1` prove the shared canonical paths and media/download mount boundaries. Actual import hardlink count is BLOCKED with the acquisition paths. |
+| Seerr privacy and routing | PASS / BLOCKED | `scripts/test-containment.ps1` proves Seerr/admin services cannot reach download clients and are not publicly bound; `scripts/test-tailscale-access.ps1` proves the private HTTPS route. A remote authenticated request remains BLOCKED on an authorized Tailscale client and title. |
+| Plex local/Tailnet reachability | PASS | `scripts/test-plex-library-policy.ps1` and `scripts/test-tailscale-access.ps1` prove LAN identity, libraries, scan policy, current custom Tailnet URL, no stale Tailnet URLs, and responding private TCP forward. |
+| Plex Direct Play / Direct Stream | BLOCKED | Requires an authorized separate Tailnet Plex client playing existing media with compatible codec/bandwidth; local endpoint testing cannot prove dashboard playback mode. |
+| Network/mount containment | PASS | `scripts/test-containment.ps1` and `scripts/test-monitoring-containment.ps1` passed, including qB/Gluetun isolation, Seerr/Bindery boundaries, read-only media views, and no Docker socket in monitoring. |
+| Backups and secret handling | PASS | `scripts/test-backup-security.ps1` created a sanitized backup, verified secret-bearing configs were excluded, and rejected plaintext secret backup. |
+| Monitoring | PASS (expected degraded) | `monitor-host.ps1` and `monitor-media-stack.ps1` both reported expected low-storage/degraded status while VPN/tun0, qB admission, SAB pause, Plex, and Tailscale were ready. |
+| Static security / images | PASS | All PowerShell scripts parsed; image pinning and port-sync contract tests passed; Compose rendered. The local diff review found no reportable issue in the modified guard/Plex/SAB paths. |
+
+## Closure criteria still requiring external conditions
+
+1. Free at least 15 GiB without deleting media or lowering the 200 GiB reserve. Then use exactly one authorized/legal item at a time (target <=250 MB, absolute maximum 500 MB), record before/after space, and restore/verify 200 GiB after each test.
+2. From an authorized Tailnet device, authenticate to Seerr, submit one legal request, and use it for the bounded acquisition where practical.
+3. From a separate authorized Tailnet Plex client, play existing media and capture a sanitized Dashboard indication of Direct Play or Direct Stream.
+4. For books, authenticate to Bindery/indexer and use one legal small result; if none exists, capture the authenticated search and SAB handoff only.
+
+No code/config defect remains from this acceptance pass. The outstanding rows are physical-capacity, authorized-content, or client-account conditions, not a reason to weaken VPN, tracker, queue, or storage controls.

@@ -122,7 +122,7 @@ Verify both the Seerr HTTPS route and the Plex TCP forwarder:
 .\scripts\test-tailscale-access.ps1
 ```
 
-`start.ps1` reconciles the current tailnet address into Plex's **Custom server access URLs**, removes stale `100.x.x.x:32400` Tailscale entries, and preserves unrelated URLs. It also enables event-driven scans plus a 30-minute periodic scan fallback. Validate with `scripts/test-plex-library-policy.ps1`, then test from a Tailscale-connected client. Playback should report **Direct** rather than Indirect/Relay when codec and bandwidth allow it.
+`start.ps1` reconciles the current tailnet address into Plex's **Custom server access URLs**, removes stale `100.x.x.x:32400` Tailscale entries, and preserves unrelated URLs. It also enables event-driven scans plus a 30-minute periodic scan fallback. If Tailscale is unavailable, startup still enforces the local/LAN Plex scan policy and remains usable; only remote Plex reconciliation is degraded. Validate with `scripts/test-plex-library-policy.ps1`, then test from a Tailscale-connected client. Playback should report **Direct** rather than Indirect/Relay when codec and bandwidth allow it.
 
 Do not use Tailscale Funnel, a router port-forward, or `PLEX_BIND_IP=0.0.0.0` for this path.
 

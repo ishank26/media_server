@@ -67,7 +67,7 @@ The SABnzbd policy test checks matching temporary and completed/unpack runtime g
 .\scripts\test-sabnzbd-storage-policy.ps1 -MinimumDownloadFreeGiB 200
 ```
 
-qBittorrent uses the same threshold without touching completed/seeding torrents. Below the threshold it stops admission of new torrents and pauses only active incomplete work; after storage returns it restores the prior admission setting and resumes only torrents it tagged itself. Normal startup performs this reconciliation. If capacity is restored while the stack is already running, first prove the real 200 GiB reserve, then explicitly reconcile and verify—never lower the threshold merely to force recovery:
+qBittorrent uses the same threshold without touching completed/seeding torrents. Below the threshold it stops admission of new torrents and uses qBittorrent 5.x `stop` only on active incomplete work; after storage returns it restores the prior admission setting and uses `start` only on incomplete torrents it tagged itself. Normal startup performs this reconciliation. If capacity is restored while the stack is already running, first prove the real 200 GiB reserve, then explicitly reconcile and verify—never lower the threshold merely to force recovery:
 
 ```powershell
 .\scripts\test-storage-readiness.ps1 -MinimumFreeGiB 200

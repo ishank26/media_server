@@ -27,13 +27,6 @@ function Get-DriveFreeBytes {
   return [int64]$Drive.AvailableFreeSpace
 }
 
-function Test-ActiveIncompleteTorrent($Torrent) {
-  if ([double]$Torrent.progress -ge 1) {
-    return $false
-  }
-  return ([string]$Torrent.state -notin @("pausedDL", "stoppedDL", "error", "missingFiles"))
-}
-
 try {
   $ResolvedCredential = Resolve-QbittorrentCredential -Credential $Credential -CredentialPath $CredentialPath
   Assert-QbittorrentRuntimeReady
@@ -61,14 +54,15 @@ try {
       Set-QbittorrentPreferences -Session $Session -BaseUri $BaseUri -Preferences @{ add_stopped_enabled = $true }
     }
 
-    $ActiveIncomplete = @($Torrents | Where-Object { Test-ActiveIncompleteTorrent $_ })
-    $Hashes = @($ActiveIncomplete | ForEach-Object { [string]$_.hash })
+    $Transition = Get-QbittorrentStorageGuardTransition -Torrents $Torrents -Mode LowStorage -GuardTag $GuardTag
+    $Hashes = @($Transition.Hashes)
     if ($Hashes.Count -gt 0) {
-      Invoke-QbittorrentTorrentAction -Session $Session -BaseUri $BaseUri -Action addTags -Hashes $Hashes -Tag $GuardTag
-      Invoke-QbittorrentTorrentAction -Session $Session -BaseUri $BaseUri -Action pause -Hashes $Hashes
+      foreach ($Action in $Transition.Actions) {
+        Invoke-QbittorrentTorrentAction -Session $Session -BaseUri $BaseUri -Action $Action -Hashes $Hashes -Tag $GuardTag
+      }
     }
 
-    Write-Host "LOW_STORAGE/DEGRADED: qBittorrent new-torrent admission is paused below $MinimumFreeGiB GiB; paused $($Hashes.Count) incomplete torrent(s) and preserved completed/seeding torrents."
+    Write-Host "LOW_STORAGE/DEGRADED: qBittorrent new-torrent admission is stopped below $MinimumFreeGiB GiB; stopped $($Hashes.Count) incomplete torrent(s) and preserved completed/seeding torrents."
     exit 0
   }
 
@@ -79,16 +73,15 @@ try {
       Set-QbittorrentPreferences -Session $Session -BaseUri $BaseUri -Preferences @{ add_stopped_enabled = $OriginalAdmission }
     }
 
-    $GuardedTorrents = @($Torrents | Where-Object {
-      [double]$_.progress -lt 1 -and @(([string]$_.tags -split ',' | ForEach-Object { $_.Trim() }) | Where-Object { $_ -eq $GuardTag }).Count -gt 0
-    })
-    $GuardedHashes = @($GuardedTorrents | ForEach-Object { [string]$_.hash })
+    $Transition = Get-QbittorrentStorageGuardTransition -Torrents $Torrents -Mode Recovery -GuardTag $GuardTag
+    $GuardedHashes = @($Transition.Hashes)
     if ($GuardedHashes.Count -gt 0) {
-      Invoke-QbittorrentTorrentAction -Session $Session -BaseUri $BaseUri -Action resume -Hashes $GuardedHashes
-      Invoke-QbittorrentTorrentAction -Session $Session -BaseUri $BaseUri -Action removeTags -Hashes $GuardedHashes -Tag $GuardTag
+      foreach ($Action in $Transition.Actions) {
+        Invoke-QbittorrentTorrentAction -Session $Session -BaseUri $BaseUri -Action $Action -Hashes $GuardedHashes -Tag $GuardTag
+      }
     }
     Remove-Item -LiteralPath $StatePath -Force
-    Write-Host "STORAGE_READY: qBittorrent admission restored; resumed $($GuardedHashes.Count) guard-paused incomplete torrent(s)."
+    Write-Host "STORAGE_READY: qBittorrent admission restored; started $($GuardedHashes.Count) guard-stopped incomplete torrent(s)."
   }
   else {
     Write-Host "STORAGE_READY: qBittorrent storage guard is not active."

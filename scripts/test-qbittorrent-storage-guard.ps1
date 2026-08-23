@@ -29,9 +29,7 @@ try {
   }
   Write-Host "[PASS] QBIT_TORRENT_PATHS_NO_DRIFT"
 
-  $ActiveIncomplete = @($Torrents | Where-Object {
-    [double]$_.progress -lt 1 -and [string]$_.state -notin @("pausedDL", "stoppedDL", "error", "missingFiles")
-  })
+  $ActiveIncomplete = @($Torrents | Where-Object { Test-QbittorrentActiveIncompleteTorrent $_ })
   if ($LowStorage) {
     if ($Preferences.add_stopped_enabled -ne $true) {
       throw "qBittorrent admission is open while host storage is below $MinimumFreeGiB GiB."

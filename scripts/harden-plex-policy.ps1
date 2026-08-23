@@ -3,7 +3,9 @@ param(
   [ValidateRange(300, 86400)]
   [int]$PeriodicScanIntervalSeconds = 1800,
   [ValidateRange(5, 300)]
-  [int]$StartupTimeoutSeconds = 120
+  [int]$StartupTimeoutSeconds = 120,
+  [string]$TailscaleCommand = "tailscale",
+  [switch]$SkipTailscaleReconciliation
 )
 
 $ErrorActionPreference = "Stop"
@@ -36,6 +38,37 @@ function Wait-PlexIdentity([string]$BaseUri, [int]$TimeoutSeconds) {
   throw "Plex identity endpoint did not become ready within $TimeoutSeconds seconds."
 }
 
+function Get-TailnetPlexUrl {
+  param(
+    [Parameter(Mandatory = $true)][string]$CommandName,
+    [switch]$SkipReconciliation
+  )
+
+  if ($SkipReconciliation) {
+    Write-Warning "Tailscale reconciliation was intentionally skipped; local/LAN Plex remains available and remote Plex is not reconciled."
+    return $null
+  }
+
+  $Tailscale = Get-Command $CommandName -ErrorAction SilentlyContinue
+  if (-not $Tailscale) {
+    Write-Warning "Tailscale CLI is unavailable; local/LAN Plex remains available and only remote Plex is degraded."
+    return $null
+  }
+
+  try {
+    $TailnetIp = ((& $Tailscale.Source ip -4 2>$null | Select-Object -First 1) | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or $TailnetIp -notmatch '^100\.') {
+      Write-Warning "Tailscale IPv4 address is unavailable; local/LAN Plex remains available and only remote Plex is degraded."
+      return $null
+    }
+    return "http://$TailnetIp`:32400"
+  }
+  catch {
+    Write-Warning "Tailscale status could not be read; local/LAN Plex remains available and only remote Plex is degraded."
+    return $null
+  }
+}
+
 try {
   $Docker = Get-DockerCommand
   $PlexHost = (Get-MediaServerEnv)['PLEX_BIND_IP']
@@ -52,45 +85,37 @@ try {
   }
   $Token = $TokenMatch.Groups['token'].Value
 
-  $Tailscale = Get-Command tailscale -ErrorAction SilentlyContinue
-  if (-not $Tailscale) {
-    throw "Tailscale CLI is required to reconcile Plex's private custom access URL."
-  }
-  $TailnetIp = ((& $Tailscale.Source ip -4 | Select-Object -First 1) | Out-String).Trim()
-  if ($TailnetIp -notmatch '^100\.') {
-    throw "Tailscale IPv4 address is unavailable."
-  }
-  $TailnetUrl = "http://$TailnetIp`:32400"
+  $TailnetUrl = Get-TailnetPlexUrl -CommandName $TailscaleCommand -SkipReconciliation:$SkipTailscaleReconciliation
 
   $TokenQuery = [uri]::EscapeDataString($Token)
   $Headers = @{ Accept = 'application/json' }
-  $CustomConnectionsUri = "$BaseUri/:/prefs/get?id=customConnections&X-Plex-Token=$TokenQuery"
-  $CurrentCustomConnections = [string](@((Invoke-RestMethod -Headers $Headers -Uri $CustomConnectionsUri).MediaContainer.Setting | Select-Object -First 1)[0].value)
-  $CustomUrls = New-Object System.Collections.Generic.List[string]
-  foreach ($Url in @($CurrentCustomConnections -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
-    $NormalizedUrl = $Url.TrimEnd('/')
-    # A Tailscale node IP can change.  Plex treats stale custom URLs as viable
-    # connection candidates, which causes needless indirect/relay fallbacks.
-    # Preserve all non-tailnet entries and only retain the active 100.x:32400
-    # Tailscale endpoint managed by this stack.
-    if ($NormalizedUrl -match '^http://100\.(?:\d{1,3}\.){2}\d{1,3}:32400$' -and $NormalizedUrl -ne $TailnetUrl) {
-      continue
-    }
-    if ($CustomUrls -notcontains $NormalizedUrl) {
-      $CustomUrls.Add($NormalizedUrl)
-    }
-  }
-  if (@($CustomUrls | ForEach-Object { $_.TrimEnd('/') }) -notcontains $TailnetUrl) {
-    $CustomUrls.Add($TailnetUrl)
-  }
-
   $Parameters = @{
     'X-Plex-Token' = $Token
     FSEventLibraryUpdatesEnabled = '1'
     FSEventLibraryPartialScanEnabled = '1'
     ScheduledLibraryUpdatesEnabled = '1'
     ScheduledLibraryUpdateInterval = [string]$PeriodicScanIntervalSeconds
-    customConnections = ($CustomUrls -join ',')
+  }
+  $CustomConnectionsUri = $null
+  if ($TailnetUrl) {
+    $CustomConnectionsUri = "$BaseUri/:/prefs/get?id=customConnections&X-Plex-Token=$TokenQuery"
+    $CurrentCustomConnections = [string](@((Invoke-RestMethod -Headers $Headers -Uri $CustomConnectionsUri).MediaContainer.Setting | Select-Object -First 1)[0].value)
+    $CustomUrls = New-Object System.Collections.Generic.List[string]
+    foreach ($Url in @($CurrentCustomConnections -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
+      $NormalizedUrl = $Url.TrimEnd('/')
+      # A Tailscale node IP can change. Plex treats stale custom URLs as viable
+      # connection candidates, which causes needless indirect/relay fallbacks.
+      if ($NormalizedUrl -match '^http://100\.(?:\d{1,3}\.){2}\d{1,3}:32400$' -and $NormalizedUrl -ne $TailnetUrl) {
+        continue
+      }
+      if ($CustomUrls -notcontains $NormalizedUrl) {
+        $CustomUrls.Add($NormalizedUrl)
+      }
+    }
+    if (@($CustomUrls | ForEach-Object { $_.TrimEnd('/') }) -notcontains $TailnetUrl) {
+      $CustomUrls.Add($TailnetUrl)
+    }
+    $Parameters.customConnections = ($CustomUrls -join ',')
   }
   $Query = ($Parameters.GetEnumerator() | ForEach-Object { "$([uri]::EscapeDataString([string]$_.Key))=$([uri]::EscapeDataString([string]$_.Value))" }) -join '&'
   $Response = Invoke-WebRequest -UseBasicParsing -Method Put -Uri "$BaseUri/:/prefs?$Query"
@@ -110,12 +135,16 @@ try {
     throw "Plex policy did not persist scan settings: $($Mismatches -join ', ')."
   }
 
-  $VerifiedCustomConnections = [string](@((Invoke-RestMethod -Headers $Headers -Uri $CustomConnectionsUri).MediaContainer.Setting | Select-Object -First 1)[0].value)
-  if (@($VerifiedCustomConnections -split ',' | ForEach-Object { $_.Trim().TrimEnd('/') }) -notcontains $TailnetUrl) {
-    throw "Plex policy did not persist the Tailscale custom access URL."
+  if ($TailnetUrl) {
+    $VerifiedCustomConnections = [string](@((Invoke-RestMethod -Headers $Headers -Uri $CustomConnectionsUri).MediaContainer.Setting | Select-Object -First 1)[0].value)
+    if (@($VerifiedCustomConnections -split ',' | ForEach-Object { $_.Trim().TrimEnd('/') }) -notcontains $TailnetUrl) {
+      throw "Plex policy did not persist the Tailscale custom access URL."
+    }
+    Write-Host "Plex library-scan and private-access policy enforced and verified."
   }
-
-  Write-Host "Plex library-scan and private-access policy enforced and verified."
+  else {
+    Write-Host "Plex library-scan policy enforced and verified; local/LAN Plex remains ready while Tailscale remote access is degraded."
+  }
   exit 0
 }
 catch {

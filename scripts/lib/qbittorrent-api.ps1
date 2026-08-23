@@ -156,7 +156,7 @@ function Invoke-QbittorrentTorrentAction {
     [Parameter(Mandatory = $true)]
     [Microsoft.PowerShell.Commands.WebRequestSession]$Session,
     [Parameter(Mandatory = $true)]
-    [ValidateSet("pause", "resume", "addTags", "removeTags")]
+    [ValidateSet("stop", "start", "addTags", "removeTags")]
     [string]$Action,
     [Parameter(Mandatory = $true)]
     [string[]]$Hashes,
@@ -189,6 +189,53 @@ function Invoke-QbittorrentTorrentAction {
     UseBasicParsing = $true
   }
   Invoke-WebRequest @Request | Out-Null
+}
+
+function Test-QbittorrentActiveIncompleteTorrent {
+  param([Parameter(Mandatory = $true)]$Torrent)
+
+  if ([double]$Torrent.progress -ge 1) {
+    return $false
+  }
+
+  return ([string]$Torrent.state -notin @("pausedDL", "stoppedDL", "error", "missingFiles"))
+}
+
+function Test-QbittorrentTorrentHasTag {
+  param(
+    [Parameter(Mandatory = $true)]$Torrent,
+    [Parameter(Mandatory = $true)][string]$Tag
+  )
+
+  return $Tag -in @(([string]$Torrent.tags -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }))
+}
+
+function Get-QbittorrentStorageGuardTransition {
+  param(
+    [Parameter(Mandatory = $true)][AllowEmptyCollection()][object[]]$Torrents,
+    [Parameter(Mandatory = $true)]
+    [ValidateSet("LowStorage", "Recovery")]
+    [string]$Mode,
+    [Parameter(Mandatory = $true)][string]$GuardTag
+  )
+
+  if ($Mode -eq "LowStorage") {
+    $Selected = @($Torrents | Where-Object { Test-QbittorrentActiveIncompleteTorrent $_ })
+    return [pscustomobject]@{
+      Hashes = @($Selected | ForEach-Object { [string]$_.hash })
+      Actions = @("addTags", "stop")
+    }
+  }
+
+  # Only a partially complete torrent tagged by this guard may be restarted.
+  # Completed/seeding work is deliberately excluded even if it has the tag.
+  $Selected = @($Torrents | Where-Object {
+    [double]$_.progress -lt 1 -and (Test-QbittorrentTorrentHasTag -Torrent $_ -Tag $GuardTag)
+  })
+  return [pscustomobject]@{
+    Hashes = @($Selected | ForEach-Object { [string]$_.hash })
+    Actions = @("start", "removeTags")
+  }
 }
 
 function Get-QbittorrentSecurityPolicy {

@@ -43,7 +43,7 @@ try {
       $ApiKey = $Matches.value.Trim()
       continue
     }
-    if ($Line -match '^\s*(?<key>download_free|complete_free|fulldisk_autoresume)\s*=\s*(?<value>.+?)\s*$') {
+    if ($Line -match '^\s*(?<key>download_dir|complete_dir|download_free|complete_free|fulldisk_autoresume)\s*=\s*(?<value>.+?)\s*$') {
       $Settings[$Matches.key] = $Matches.value.Trim()
     }
   }
@@ -51,6 +51,14 @@ try {
   if ([string]::IsNullOrWhiteSpace($ApiKey)) {
     throw "SABnzbd API key is missing from protected configuration."
   }
+  if ($Settings['download_dir'] -ne '/data/downloads/incomplete') {
+    throw "SABnzbd download_dir must be exactly /data/downloads/incomplete."
+  }
+  Write-Host "[PASS] SAB_INCOMPLETE_DIRECTORY_CANONICAL"
+  if ($Settings['complete_dir'] -ne '/data/downloads/complete') {
+    throw "SABnzbd complete_dir must be exactly /data/downloads/complete."
+  }
+  Write-Host "[PASS] SAB_COMPLETE_DIRECTORY_CANONICAL"
   if (-not $Settings.ContainsKey('download_free')) {
     throw "SABnzbd download_free is not configured."
   }
