@@ -56,6 +56,12 @@ The SABnzbd policy test checks the matching runtime guard, automatic recovery se
 .\scripts\test-sabnzbd-storage-policy.ps1 -MinimumDownloadFreeGiB 200
 ```
 
+The Arr policy test makes the complete request-to-import contract explicit without printing API keys: Prowlarr must fully sync an enabled search indexer to Radarr and Sonarr, the clients must have their exact categories, completed-download handling and hardlink imports must remain enabled, free-space import checks must remain enabled, and active libraries must use HD-or-better profiles without automatic upgrade loops.
+
+```powershell
+.\scripts\test-arr-policy.ps1
+```
+
 ## First-time monitoring setup
 
 From the repository root:
