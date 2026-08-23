@@ -30,6 +30,7 @@ This sanitized record covers the Windows + Docker Desktop host on 2026-08-23. A 
 | Paths, mounts, and hardlinks | PASS | Final qB and SAB tests prove canonical paths; containment proves mount boundaries. `fsutil hardlink list` verified the legal completed file at both qB source and Radarr library paths. |
 | Seerr privacy and routing | PASS / BLOCKED | `scripts/test-containment.ps1` proves Seerr/admin services cannot reach download clients and are not publicly bound; `scripts/test-tailscale-access.ps1` proves the private HTTPS route. A remote authenticated request remains BLOCKED on an authorized Tailscale client and title. |
 | Plex local/Tailnet reachability | PASS | `scripts/test-plex-library-policy.ps1` and `scripts/test-tailscale-access.ps1` prove LAN identity, libraries, scan policy, current custom Tailnet URL, no stale Tailnet URLs, and responding private TCP forward. |
+| Plex account direct Tailnet discovery | FAIL | The direct `http://100.116.216.78:32400` endpoint responds and is locally configured, but plex.tv does not publish it for the current `twin_peaks` registration. Plex logs show repeated HTTP 403 responses while updating the server's device connections and a `Mapped - Not Published (Not Reachable)` state. The policy test now verifies central discovery so a local-only setting cannot produce a false PASS. |
 | Plex Direct Play / Direct Stream | BLOCKED | Requires an authorized separate Tailnet Plex client playing existing media with compatible codec/bandwidth; local endpoint testing cannot prove dashboard playback mode. |
 | Network/mount containment | PASS | Final `scripts/test-containment.ps1` and `scripts/test-monitoring-containment.ps1` passed, including qB/Gluetun isolation, Seerr/Bindery boundaries, Homepage read-only media/secrets mounts, and no Docker socket in monitoring. |
 | Backups and secret handling | PASS | `scripts/test-backup-security.ps1` created a sanitized backup, verified secret-bearing configs were excluded, and rejected plaintext secret backup. |
@@ -41,7 +42,7 @@ This sanitized record covers the Windows + Docker Desktop host on 2026-08-23. A 
 1. Configure a reachable, authorized torrent indexer in Prowlarr, then perform one legal bounded Arr search/grab to prove the Arr-originated torrent history path.
 2. Use one authorized tiny Usenet result without resuming unrelated queue entries.
 3. From an authorized Tailnet device, authenticate to Seerr and submit one legal test request.
-4. From a separate authorized Tailnet Plex client, play existing compatible media and capture a sanitized Dashboard indication of Direct Play or Direct Stream.
+4. Reauthenticate/reclaim the existing Plex server with its owning Plex account so plex.tv accepts its device-connection update and publishes the current Tailnet URL; then, from a separate authorized Tailnet Plex client, play compatible media and capture a sanitized Dashboard indication of Direct Play or Direct Stream.
 5. For books, authenticate to Bindery/indexer and use one legal small result; if none exists, capture authenticated search and SAB handoff only.
 
 ## Defects fixed during this acceptance pass

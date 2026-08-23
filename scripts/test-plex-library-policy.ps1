@@ -79,6 +79,36 @@ try {
       throw "Plex retains $($StaleTailnetUrls.Count) stale Tailscale custom access URL(s)."
     }
     Write-Host "[PASS] PLEX_NO_STALE_TAILNET_CUSTOM_ACCESS_URLS"
+
+    # A locally persisted customConnections value is insufficient: Plex clients
+    # discover remote endpoints from plex.tv. Verify that the current server
+    # registration actually publishes the private Tailnet URL before treating
+    # direct remote access as healthy.
+    [xml]$IdentityXml = $Identity.Content
+    $MachineIdentifier = [string]$IdentityXml.MediaContainer.machineIdentifier
+    if ([string]::IsNullOrWhiteSpace($MachineIdentifier)) {
+      throw "Plex identity response did not include a machine identifier."
+    }
+
+    $DiscoveryResponse = Invoke-WebRequest `
+      -UseBasicParsing `
+      -Uri "https://plex.tv/api/resources?includeRelay=1" `
+      -Headers @{ "X-Plex-Token" = $Token; "X-Plex-Client-Identifier" = "media-server-policy-test" } `
+      -TimeoutSec 15
+    [xml]$DiscoveryXml = $DiscoveryResponse.Content
+    $RegisteredServer = @($DiscoveryXml.MediaContainer.Device | Where-Object {
+      [string]$_.clientIdentifier -eq $MachineIdentifier
+    } | Select-Object -First 1)
+    if ($RegisteredServer.Count -ne 1) {
+      throw "Plex account discovery did not return the current server registration."
+    }
+    $PublishedUrls = @($RegisteredServer[0].Connection | ForEach-Object {
+      ([string]$_.uri).TrimEnd('/')
+    })
+    if ($PublishedUrls -notcontains $TailnetUrl) {
+      throw "Plex account discovery has not published the current Tailscale custom access URL."
+    }
+    Write-Host "[PASS] PLEX_TAILNET_CUSTOM_ACCESS_URL_PUBLISHED"
   }
   else {
     Write-Host "[PASS] PLEX_LOCAL_LAN_POLICY_INDEPENDENT_OF_TAILSCALE"
