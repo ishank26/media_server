@@ -34,3 +34,9 @@ Do not replace either security-critical reference with `:latest`, a floating maj
 ## Scope
 
 This security gate currently requires immutable references for Gluetun and qBittorrent because they directly implement the VPN/firewall/download privacy boundary. Other application images can be brought under the same controlled-upgrade policy in a later supply-chain expansion without weakening this minimum gate.
+
+## Image-pinning debt
+
+Bindery remains a versioned release candidate at `ghcr.io/vavallee/bindery:v1.31.0`, not `latest`. Before it is promoted beyond release-candidate use, resolve the reviewed immutable multi-architecture digest, add it to Compose and this table, then run the book end-to-end validation.
+
+The current floating `:latest` debt is SABnzbd, Jellyfin, Radarr, Sonarr, and Prowlarr. Homepage and Uptime Kuma use version tags without immutable digests. Those services are not part of the VPN privacy boundary, but each should be converted to a reviewed tag-plus-digest in a dedicated upgrade PR; do not silently treat `docker compose pull` as validation.
