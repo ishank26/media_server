@@ -1,8 +1,8 @@
-# Private Mobile Requests with Seerr and Tailscale
+# Private Mobile Requests and Plex Streaming with Tailscale
 
 This stack uses Seerr as the phone-friendly request/discovery UI for movies and TV. The primary Seerr instance talks to Jellyfin, Radarr, and Sonarr over Docker application networks and does not join the Gluetun/qBittorrent download network.
 
-A separate Plex-specific Seerr instance is available locally on port 5056; see [plex-seerr.md](plex-seerr.md). The existing Tailscale Serve command below intentionally publishes only the primary Jellyfin Seerr instance until the Plex path has been validated separately.
+A separate Plex-specific Seerr instance is available locally on port 5056; see [plex-seerr.md](plex-seerr.md). Tailscale is the standard private remote-access plane for this stack. Do not enable the optional ZeroTier route alongside it.
 
 Use the stack only for media you own, public-domain/Creative Commons media, personal media, or content you otherwise have rights to access and store.
 
@@ -107,7 +107,26 @@ tailscale serve reset
 
 Do not publish qBittorrent, Radarr, Sonarr, Prowlarr, SABnzbd, Bindery, Plex admin endpoints, or Gluetun control endpoints directly to the Internet.
 
-## 6. Plex-specific Seerr mobile access
+## 6. Plex Direct streaming on the same tailnet
+
+Keep Plex bound to its configured private host address, then add a raw TCP Tailscale Serve forwarder. This is tailnet-only and preserves Plex's native protocol for Direct streaming:
+
+```powershell
+$plexIp = (Get-Content .env | Where-Object { $_ -match '^PLEX_BIND_IP=' }) -replace '^PLEX_BIND_IP=', ''
+tailscale serve --bg --tcp=32400 "tcp://${plexIp}:32400"
+```
+
+Verify both the Seerr HTTPS route and the Plex TCP forwarder:
+
+```powershell
+.\scripts\test-tailscale-access.ps1
+```
+
+In Plex, add the shown tailnet address with port `32400` under **Settings > Network > Custom server access URLs**, then test from a Tailscale-connected client. Playback should report **Direct** rather than Indirect/Relay when codec and bandwidth allow it.
+
+Do not use Tailscale Funnel, a router port-forward, or `PLEX_BIND_IP=0.0.0.0` for this path.
+
+## 7. Plex-specific Seerr mobile access
 
 The second request UI runs locally at:
 
@@ -117,7 +136,7 @@ http://localhost:5056
 
 It is not automatically added to Tailscale Serve. Validate Plex and the second Seerr locally first. If you later want both request UIs on the phone, add a deliberate tailnet-only Serve route for port 5056 rather than replacing the current route blindly or enabling Funnel.
 
-## 7. Request flow
+## 8. Request flow
 
 From the phone:
 

@@ -1,4 +1,6 @@
-# Plex Direct Streaming over ZeroTier
+# Legacy Plex Direct Streaming over ZeroTier
+
+> This stack now standardizes on Tailscale for private remote access. Use [mobile-access.md](mobile-access.md) for the active Seerr and Plex routes. Do not enable this ZeroTier alternative alongside Tailscale unless you intentionally maintain two separate private access planes.
 
 This is the preferred quick path for private remote Plex streaming when the server should stay off the public Internet.
 
