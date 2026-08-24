@@ -17,7 +17,12 @@ function Check {
 function Get-Mounts([string]$Container) {
   $Json = @(& $Docker inspect -f '{{json .Mounts}}' $Container 2>$null) | Select-Object -First 1
   if ($LASTEXITCODE -ne 0 -or -not $Json) { throw "Could not inspect $Container mounts" }
-  return @($Json | ConvertFrom-Json)
+  # Windows PowerShell can return a JSON array as one array-valued pipeline
+  # object. Enumerate it explicitly so every caller receives mount objects.
+  $Decoded = ConvertFrom-Json -InputObject $Json
+  foreach ($Mount in $Decoded) {
+    Write-Output $Mount
+  }
 }
 
 function Get-Networks([string]$Container) {
@@ -56,7 +61,7 @@ Check "UPTIME_KUMA_NO_DOCKER_SOCKET" {
 }
 
 Check "UPTIME_KUMA_ONLY_APP_DATA_MOUNT" {
-  $Mounts = Get-Mounts "uptime-kuma"
+  $Mounts = @(Get-Mounts "uptime-kuma")
   return ($Mounts.Count -eq 1 -and $Mounts[0].Destination -eq '/app/data')
 }
 

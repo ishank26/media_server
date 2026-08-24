@@ -48,7 +48,12 @@ function Get-ContainerMounts {
   if ($LASTEXITCODE -ne 0 -or -not $Json) {
     throw "Could not inspect mounts for $ContainerName."
   }
-  return @($Json | ConvertFrom-Json)
+  # Windows PowerShell can return a JSON array as one array-valued pipeline
+  # object. Enumerate it explicitly so every caller receives mount objects.
+  $Decoded = ConvertFrom-Json -InputObject $Json
+  foreach ($Mount in $Decoded) {
+    Write-Output $Mount
+  }
 }
 
 Invoke-ContainmentCheck "QBIT_DOWNLOADS_RW" {

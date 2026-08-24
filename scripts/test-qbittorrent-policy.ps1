@@ -15,7 +15,13 @@ try {
   $ResolvedCredential = Resolve-QbittorrentCredential -Credential $Credential -CredentialPath $CredentialPath
   Assert-QbittorrentRuntimeReady -InterfaceName $InterfaceName
   $Session = Connect-QbittorrentWebApi -Credential $ResolvedCredential -BaseUri $BaseUri
-  $Policy = Get-QbittorrentSecurityPolicy -InterfaceName $InterfaceName
+  $Policy = [ordered]@{}
+  foreach ($Entry in (Get-QbittorrentSecurityPolicy -InterfaceName $InterfaceName).GetEnumerator()) {
+    $Policy[$Entry.Key] = $Entry.Value
+  }
+  foreach ($Entry in (Get-QbittorrentDownloadPathPolicy).GetEnumerator()) {
+    $Policy[$Entry.Key] = $Entry.Value
+  }
   $Preferences = Get-QbittorrentPreferences -Session $Session -BaseUri $BaseUri
   Assert-QbittorrentPolicySupported -Preferences $Preferences -Policy $Policy
 
@@ -31,11 +37,11 @@ try {
   }
 
   if ($Drift.Count -gt 0) {
-    Write-Error "qBittorrent security policy drift detected: $($Drift.Key -join ', ')"
+    Write-Error "qBittorrent security or download-path policy drift detected: $($Drift.Key -join ', ')"
     exit 1
   }
 
-  Write-Host "ALL QBITTORRENT POLICY CHECKS PASSED"
+  Write-Host "ALL QBITTORRENT SECURITY AND DOWNLOAD-PATH POLICY CHECKS PASSED"
   exit 0
 }
 catch {

@@ -28,7 +28,7 @@ Run:
 .\scripts\backup-config.ps1
 ```
 
-The script stages a copy of eligible `config` content, omits Bindery's secret-bearing config tree, removes other known secret-bearing files, scans supported text configuration formats for private-key/API/WebUI credential material, and creates a sanitized ZIP under:
+The script stages a copy of eligible `config` content, omits Bindery's secret-bearing config tree, removes Seerr runtime log directories and other known secret-bearing files, scans supported text configuration formats for private-key/API/WebUI credential material, and creates a sanitized ZIP under:
 
 ```text
 C:\MediaServer\backups

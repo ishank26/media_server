@@ -20,6 +20,18 @@ The repository owns these Web API preferences:
 
 If a future qBittorrent version removes or renames a required preference, the scripts fail closed. Update the repository only after identifying the supported equivalent; never fall back to `Any Interface` merely to make the test pass.
 
+## Download-path policy
+
+The same startup enforcement keeps future qBittorrent jobs inside the shared container paths that Sonarr and Radarr can import from:
+
+| Preference | Required value |
+| --- | --- |
+| `save_path` | `/data/downloads/complete` |
+| `temp_path_enabled` | `true` |
+| `temp_path` | `/data/downloads/incomplete` |
+
+These are default paths for new jobs; they do not relocate existing torrent data. They prevent qBittorrent from silently writing to an unmounted image-local `/downloads` directory, which breaks persistence and completed-download imports.
+
 ## Protected credential storage
 
 Do not place the qBittorrent password in `.env`, Compose, Git, logs, or command-line text.
@@ -64,7 +76,7 @@ Do not copy the protected credential file between Windows identities and assume 
 3. requires `tun0` to exist in qBittorrent's shared network namespace;
 4. authenticates to the Web API;
 5. reads current preferences and verifies every required key is supported;
-6. changes only security-owned preferences that are drifted;
+6. changes only drifted security-owned or canonical download-path preferences;
 7. reads preferences again and fails if any required value is still non-compliant;
 8. performs no mutation when the client is already compliant.
 
