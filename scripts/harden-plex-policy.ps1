@@ -41,6 +41,7 @@ function Wait-PlexIdentity([string]$BaseUri, [int]$TimeoutSeconds) {
 function Get-TailnetPlexUrl {
   param(
     [Parameter(Mandatory = $true)][string]$CommandName,
+    [Parameter(Mandatory = $true)][string]$ForwardTarget,
     [switch]$SkipReconciliation
   )
 
@@ -56,6 +57,15 @@ function Get-TailnetPlexUrl {
   }
 
   try {
+    & $Tailscale.Source serve --bg --tcp 32400 "tcp://$ForwardTarget" 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+      throw "Tailscale Serve rejected the Plex TCP forwarding target."
+    }
+    $Status = ((& $Tailscale.Source status --json 2>$null) -join "`n") | ConvertFrom-Json
+    $TailnetDnsName = ([string]$Status.Self.DNSName).Trim().TrimEnd('.')
+    if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($TailnetDnsName)) {
+      return "http://$TailnetDnsName`:32400"
+    }
     $TailnetIp = ((& $Tailscale.Source ip -4 2>$null | Select-Object -First 1) | Out-String).Trim()
     if ($LASTEXITCODE -ne 0 -or $TailnetIp -notmatch '^100\.') {
       Write-Warning "Tailscale IPv4 address is unavailable; local/LAN Plex remains available and only remote Plex is degraded."
@@ -85,10 +95,10 @@ try {
   }
   $Token = $TokenMatch.Groups['token'].Value
 
-  $TailnetUrl = Get-TailnetPlexUrl -CommandName $TailscaleCommand -SkipReconciliation:$SkipTailscaleReconciliation
+  $TailnetUrl = Get-TailnetPlexUrl -CommandName $TailscaleCommand -ForwardTarget "$PlexHost`:32400" -SkipReconciliation:$SkipTailscaleReconciliation
 
   $TokenQuery = [uri]::EscapeDataString($Token)
-  $Headers = @{ Accept = 'application/json' }
+  $Headers = @{ Accept = 'application/json'; 'X-Plex-Token' = $Token }
   $Parameters = @{
     'X-Plex-Token' = $Token
     FSEventLibraryUpdatesEnabled = '1'
@@ -98,8 +108,8 @@ try {
   }
   $CustomConnectionsUri = $null
   if ($TailnetUrl) {
-    $CustomConnectionsUri = "$BaseUri/:/prefs/get?id=customConnections&X-Plex-Token=$TokenQuery"
-    $CurrentCustomConnections = [string](@((Invoke-RestMethod -Headers $Headers -Uri $CustomConnectionsUri).MediaContainer.Setting | Select-Object -First 1)[0].value)
+    $CustomConnectionsUri = "$BaseUri/:/prefs"
+    $CurrentCustomConnections = [string](@((Invoke-RestMethod -Headers $Headers -Uri $CustomConnectionsUri).MediaContainer.Setting | Where-Object { $_.id -eq 'customConnections' } | Select-Object -First 1)[0].value)
     $CustomUrls = New-Object System.Collections.Generic.List[string]
     foreach ($Url in @($CurrentCustomConnections -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
       $NormalizedUrl = $Url.TrimEnd('/')
@@ -118,7 +128,7 @@ try {
     $Parameters.customConnections = ($CustomUrls -join ',')
   }
   $Query = ($Parameters.GetEnumerator() | ForEach-Object { "$([uri]::EscapeDataString([string]$_.Key))=$([uri]::EscapeDataString([string]$_.Value))" }) -join '&'
-  $Response = Invoke-WebRequest -UseBasicParsing -Method Put -Uri "$BaseUri/:/prefs?$Query"
+  $Response = Invoke-WebRequest -UseBasicParsing -Method Put -Headers $Headers -Uri "$BaseUri/:/prefs?$Query"
   if ($Response.StatusCode -ne 200) {
     throw "Plex policy update returned HTTP $($Response.StatusCode)."
   }
@@ -136,7 +146,7 @@ try {
   }
 
   if ($TailnetUrl) {
-    $VerifiedCustomConnections = [string](@((Invoke-RestMethod -Headers $Headers -Uri $CustomConnectionsUri).MediaContainer.Setting | Select-Object -First 1)[0].value)
+    $VerifiedCustomConnections = [string](@((Invoke-RestMethod -Headers $Headers -Uri $CustomConnectionsUri).MediaContainer.Setting | Where-Object { $_.id -eq 'customConnections' } | Select-Object -First 1)[0].value)
     if (@($VerifiedCustomConnections -split ',' | ForEach-Object { $_.Trim().TrimEnd('/') }) -notcontains $TailnetUrl) {
       throw "Plex policy did not persist the Tailscale custom access URL."
     }

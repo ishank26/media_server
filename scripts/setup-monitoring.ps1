@@ -14,7 +14,7 @@ $TemplateRoot = Join-Path $Script:RepoRoot "templates\homepage"
 New-Item -ItemType Directory -Force -Path $HomepageConfig | Out-Null
 New-Item -ItemType Directory -Force -Path $HomepageSecrets | Out-Null
 
-foreach ($Name in @("services.yaml", "widgets.yaml", "settings.yaml")) {
+foreach ($Name in @("services.yaml", "widgets.yaml", "settings.yaml", "bookmarks.yaml")) {
   $Source = Join-Path $TemplateRoot $Name
   $Destination = Join-Path $HomepageConfig $Name
   if (!(Test-Path -LiteralPath $Destination)) {
@@ -27,7 +27,8 @@ foreach ($Name in @("services.yaml", "widgets.yaml", "settings.yaml")) {
 }
 
 $SecretNames = @(
-  "qbittorrent-api-key",
+  "qbittorrent-username",
+  "qbittorrent-password",
   "sabnzbd-api-key",
   "radarr-api-key",
   "sonarr-api-key"

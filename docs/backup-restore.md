@@ -18,7 +18,7 @@ The full WireGuard profile at `config\gluetun\wireguard\wg0.conf` is treated as 
 
 SABnzbd's `sabnzbd.ini` is also treated as secret-bearing because it can contain NNTP provider credentials and SAB API keys.
 
-Bindery's complete `config\bindery` tree is treated as secret-bearing. Its persisted SQLite/application state can contain download-client credentials, indexer credentials, generated API/session material, and authentication state. The normal backup process therefore does not stage or archive this directory at all.
+Bindery's complete `config\bindery` tree and Prowlarr's complete `config\prowlarr` tree are treated as secret-bearing. Their persisted SQLite/application state can contain download-client credentials, tracker credentials, indexer credentials, generated API/session material, and authentication state. The normal backup process therefore does not stage or archive either directory.
 
 ## Create a normal backup
 

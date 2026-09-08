@@ -52,7 +52,7 @@ qBittorrent remains fail-closed through Gluetun. SABnzbd is intentionally **not*
 
 SABnzbd therefore uses ordinary Docker egress. Configure the Usenet provider connection with TLS/SSL. If policy requires the Usenet connection itself to traverse a VPN, use a separate reviewed design rather than weakening or overloading the qBittorrent/Gluetun namespace.
 
-The initial Bindery book workflow is Usenet-only. Do not configure Bindery to reach qBittorrent or Gluetun as part of this release.
+Bindery can also send Torznab results to qBittorrent through the dedicated `download_control` network. It reaches the qBittorrent Web API at `http://gluetun:8080`; torrent traffic still exits only through Gluetun.
 
 ## First startup
 
@@ -109,7 +109,7 @@ Completed Download Folder: /data/downloads/complete
 
 SABnzbd, Radarr, Sonarr, and Bindery all see the same `/data/downloads` path in this repository. Do not add Remote Path Mappings for this Docker deployment.
 
-Keep SABnzbd's free-space guard at 200 GiB or higher for this single-volume deployment. This leaves unpacking headroom for the currently largest queued job; recalibrate upward before admitting larger jobs. Full-disk auto-resume is enabled, so a guard-triggered queue can recover after sufficient capacity is restored. If the queue was deliberately paused, resume it only after the storage readiness test passes. Do not disable the guard or delete media automatically to recover space.
+SABnzbd's configured free-space guard is 10 GiB for this single-volume deployment. Full-disk auto-resume is enabled, so a guard-triggered queue can recover after sufficient capacity is restored. Large downloads can still require much more temporary unpacking space; increase the guard when adding large releases.
 
 ## SABnzbd categories
 

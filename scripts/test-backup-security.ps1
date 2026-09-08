@@ -36,6 +36,10 @@ try {
   if (Test-Path -LiteralPath $StagedBinderyPath) {
     throw "Sanitized backup contains Bindery's secret-bearing config tree."
   }
+  $StagedProwlarrPath = Join-Path $TempRoot "config\prowlarr"
+  if (Test-Path -LiteralPath $StagedProwlarrPath) {
+    throw "Sanitized backup contains Prowlarr's secret-bearing config tree."
+  }
 
   $ForbiddenPatterns = @(
     '^\s*PrivateKey\s*=',
@@ -69,6 +73,7 @@ try {
   Write-Host "[PASS] DEFAULT_BACKUP_EXCLUDES_SECRETS"
   Write-Host "[PASS] SABNZBD_SECRET_CONFIG_EXCLUDED"
   Write-Host "[PASS] BINDERY_SECRET_CONFIG_EXCLUDED"
+  Write-Host "[PASS] PROWLARR_SECRET_CONFIG_EXCLUDED"
   Write-Host "[PASS] PLAINTEXT_SECRET_BACKUP_REFUSED"
   exit 0
 }
