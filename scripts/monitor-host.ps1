@@ -4,7 +4,7 @@ param(
   [switch]$Watch,
   [int]$IntervalSeconds = 2,
   [ValidateRange(1, 1048576)]
-  [int]$MinimumFreeGiB = 200,
+  [int]$MinimumFreeGiB = 10,
   [switch]$FailOnLowDisk
 )
 

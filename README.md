@@ -25,7 +25,7 @@ The qBittorrent/Gluetun namespace disables IPv6, uses explicit DNS-over-TLS upst
 
 SABnzbd uses ordinary Docker egress and its provider-facing NNTP connection must be configured with TLS/SSL; it is not routed through the qBittorrent/Gluetun namespace. It joins `usenet_control` for Radarr/Sonarr and the separate `book_usenet` network for Bindery, without receiving any final media-library mount.
 
-Bindery provides book discovery/acquisition on `book_usenet` only. It has the shared `/data/downloads` path plus write access to `/data/media/books`, but it does not join the qBittorrent/Gluetun, ARR, Plex, or Jellyfin networks. The initial book release is intentionally Usenet-only.
+Bindery provides book discovery/acquisition through Usenet and VPN-protected torrents. It joins `book_usenet` for SABnzbd, `download_control` for qBittorrent through Gluetun, and the dedicated `book_indexer` network for Prowlarr. It has the shared `/data/downloads` path plus write access to `/data/media/books`, but it does not join the ARR, Plex, or Jellyfin networks.
 
 Plex is isolated on `plex_net` with only the Plex-specific Seerr instance. Plex receives read-only movie/TV mounts and has no download mount. The normal Jellyfin Seerr instance cannot resolve Plex, and the Plex Seerr instance cannot resolve Jellyfin or the download clients.
 
@@ -134,7 +134,7 @@ After a successful normal gate, default loopback URLs are:
 | Plex | http://localhost:32400/web |
 | Radarr | http://localhost:7878 |
 | Sonarr | http://localhost:8989 |
-| Prowlarr | http://localhost:9696 |
+| Prowlarr | http://localhost:19696 |
 | Seerr (Jellyfin) | http://localhost:5055 |
 | Seerr (Plex) | http://localhost:5056 |
 

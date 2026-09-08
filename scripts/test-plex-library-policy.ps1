@@ -38,11 +38,12 @@ try {
     if (-not $Tailscale) {
       throw "Tailscale CLI is required to validate Plex's private custom access URL."
     }
-    $TailnetIp = ((& $Tailscale.Source ip -4 2>$null | Select-Object -First 1) | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0 -or $TailnetIp -notmatch '^100\.') {
-      throw "Tailscale IPv4 address is unavailable."
+    $Status = ((& $Tailscale.Source status --json 2>$null) -join "`n") | ConvertFrom-Json
+    $TailnetDnsName = ([string]$Status.Self.DNSName).Trim().TrimEnd('.')
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($TailnetDnsName)) {
+      throw "Tailscale MagicDNS name is unavailable."
     }
-    $TailnetUrl = "http://$TailnetIp`:32400"
+    $TailnetUrl = "http://$TailnetDnsName`:32400"
   }
 
   $Identity = Invoke-WebRequest -UseBasicParsing -Uri "$BaseUri/identity"
@@ -66,8 +67,8 @@ try {
   Write-Host "[PASS] PLEX_PERIODIC_LIBRARY_SCAN_FALLBACK_ENABLED"
 
   if ($TailnetUrl) {
-    $CustomConnectionsUri = "$BaseUri/:/prefs/get?id=customConnections&X-Plex-Token=$TokenQuery"
-    $CustomConnections = [string](@((Invoke-RestMethod -Headers @{ Accept = 'application/json' } -Uri $CustomConnectionsUri).MediaContainer.Setting | Select-Object -First 1)[0].value)
+    $CustomConnectionsUri = "$BaseUri/:/prefs"
+    $CustomConnections = [string](@((Invoke-RestMethod -Headers @{ Accept = 'application/json'; 'X-Plex-Token' = $Token } -Uri $CustomConnectionsUri).MediaContainer.Setting | Where-Object { $_.id -eq 'customConnections' } | Select-Object -First 1)[0].value)
     if (@($CustomConnections -split ',' | ForEach-Object { $_.Trim().TrimEnd('/') }) -notcontains $TailnetUrl) {
       throw "Plex has not published its current Tailscale custom access URL."
     }

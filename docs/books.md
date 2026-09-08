@@ -1,6 +1,6 @@
 # Book discovery and acquisition with Bindery
 
-This release candidate adds Bindery as a separate book discovery and acquisition workflow. It is intentionally independent of the qBittorrent/Gluetun torrent namespace and uses SABnzbd over the dedicated `book_usenet` Docker network.
+Bindery is a separate book discovery and acquisition workflow. It uses SABnzbd over the dedicated `book_usenet` network and qBittorrent over `download_control`, where all torrent traffic remains inside Gluetun's VPN namespace.
 
 Use this workflow only for books/content you are authorized to access and store.
 
@@ -39,10 +39,10 @@ Public-domain discovery lane
 
 Important boundaries:
 
-- qBittorrent remains `network_mode: service:gluetun` and is not used by the initial book workflow;
-- Bindery joins only `book_usenet`;
+- qBittorrent remains `network_mode: service:gluetun` and accepts Bindery torrent grabs through `gluetun:8080`;
+- Bindery joins `book_usenet`, `download_control`, and the dedicated `book_indexer` network;
 - SABnzbd joins `usenet_control` and `book_usenet` but receives no final book-library mount;
-- Bindery does not join `download_control`, `arr_control`, `plex_net`, or `jellyfin_net`;
+- Bindery does not join `arr_control`, `plex_net`, or `jellyfin_net`;
 - Prowlarr remains off the download-client networks;
 - the Bindery UI is loopback-bound by default through `APP_BIND_IP=127.0.0.1`.
 
@@ -96,7 +96,7 @@ Normal startup must still finish with:
 PRIVACY GATE PASSED
 ```
 
-That privacy gate remains authoritative for qBittorrent even though the initial book path is Usenet-only.
+That privacy gate remains authoritative for all qBittorrent book downloads.
 
 Open Bindery locally at:
 
@@ -160,28 +160,13 @@ For an authorized EPUB or other supported file obtained from one of these source
 
 Do not add scrapers, mirrors, bypasses, or integrations for shadow libraries or sources that do not clearly authorize distribution. LibGen-style acquisition is outside this release scope.
 
-Public-domain discovery must not introduce:
-
-- qBittorrent connectivity;
-- Gluetun connectivity;
-- additional SABnzbd permissions;
-- public exposure of Bindery;
-- credentials committed to the repository.
+Public-domain discovery must not introduce public exposure of Bindery or credentials committed to the repository. Torrent downloads use the reviewed qBittorrent/Gluetun path.
 
 ## Initial acquisition policy
 
-The automated acquisition path for the first book release is intentionally **Usenet-only**.
+The automated acquisition path supports both Newznab/Usenet and Torznab/torrents.
 
-Do not configure:
-
-- qBittorrent as a Bindery download client;
-- a Torznab/torrent acquisition path;
-- a direct Bindery connection to Gluetun;
-- an alternate direct qBittorrent route.
-
-Torrent support can be evaluated later, but it must preserve the existing qBittorrent/Gluetun fail-closed architecture and receive its own privacy/containment review.
-
-The public-domain lane above is a separate authorized/manual import path and does not change this automated-acquisition rule.
+Torrent support uses qBittorrent as a Bindery download client, a Torznab source through Prowlarr, and the existing Gluetun fail-closed architecture. Bindery reaches the qBittorrent Web API through the private Docker network; qBittorrent itself still has no independent egress path.
 
 ## End-to-end validation
 
@@ -189,9 +174,9 @@ Use a legal/authorized test item and validate this complete flow:
 
 1. Search for a book by title or author in Bindery.
 2. Add it to the wanted queue.
-3. Confirm the configured Newznab source returns an eligible result.
-4. Send the item to SABnzbd using the `books` category.
-5. Confirm the provider-facing SABnzbd connection is using TLS.
+3. Confirm a configured Newznab or Torznab source returns an eligible result.
+4. Send the item to SABnzbd or qBittorrent using the `books` category.
+5. Confirm SABnzbd uses TLS for Usenet, or confirm qBittorrent remains bound to `tun0` for torrents.
 6. Confirm the completed job appears under `/data/downloads`.
 7. Confirm Bindery imports the book into `/data/media/books`.
 8. Confirm the book appears as imported/downloaded in Bindery.

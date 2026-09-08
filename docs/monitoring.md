@@ -38,25 +38,25 @@ The output includes total/free/used bytes, used percentage, and current receive/
 Use the stack monitor for a single scheduler/dashboard-friendly state record. It reads protected local credentials only in process, never prints them, and does not require a Docker socket or a writable media mount in any monitoring container.
 
 ```powershell
-.\scripts\monitor-media-stack.ps1 -Json -MinimumFreeGiB 200 -FailOnDegraded
+.\scripts\monitor-media-stack.ps1 -Json -MinimumFreeGiB 10 -FailOnDegraded
 ```
 
 It reports `disk`, `vpn` (Gluetun plus `tun0`), qBittorrent new-torrent admission, SABnzbd queue pause state, Plex identity availability, and the Tailscale Plex TCP forwarding contract. `LOW_STORAGE` yields `overallState=DEGRADED` only when qBittorrent admission and the SAB queue are correctly paused; any unavailable or unsafe component yields `overallState=ERROR`.
 
 ## Disk-space guard
 
-The host monitor has a 200 GiB free-space threshold by default, matching both SABnzbd free-space guards used by this deployment. That reserve covers unpacking headroom for the currently largest queued job instead of allowing the shared download/library volume to reach a fatal disk-full state. Its `diskState=LOW_STORAGE`, `stackState=DEGRADED`, and `diskFreeBelowMinimum` JSON fields make low space unambiguous for a dashboard or scheduler. In the normal console view it prints a red `LOW_STORAGE/DEGRADED` warning.
+The host monitor has a 10 GiB free-space threshold by default, matching both SABnzbd free-space guards used by this deployment. Its `diskState=LOW_STORAGE`, `stackState=DEGRADED`, and `diskFreeBelowMinimum` JSON fields make low space unambiguous for a dashboard or scheduler. In the normal console view it prints a red `LOW_STORAGE/DEGRADED` warning.
 
 Use a nonzero exit code for a scheduled alert:
 
 ```powershell
-.\scripts\monitor-host.ps1 -MinimumFreeGiB 200 -FailOnLowDisk
+.\scripts\monitor-host.ps1 -MinimumFreeGiB 10 -FailOnLowDisk
 ```
 
 Validate the shared download/library layout and the same guard before resuming a paused download queue:
 
 ```powershell
-.\scripts\test-storage-readiness.ps1 -MinimumFreeGiB 200
+.\scripts\test-storage-readiness.ps1 -MinimumFreeGiB 10
 ```
 
 The readiness test is non-destructive: it checks the required shared folders, verifies downloads and libraries are on one Windows volume so atomic moves/hardlinks remain possible, and fails if the free-space guard is not met. It never deletes media, changes a queue, or resumes a client.
@@ -64,15 +64,15 @@ The readiness test is non-destructive: it checks the required shared folders, ve
 The SABnzbd policy test checks matching temporary and completed/unpack runtime guards, automatic recovery, required `radarr`/`sonarr`/`books` categories, and that a queue is paused whenever the live disk is below its guard:
 
 ```powershell
-.\scripts\test-sabnzbd-storage-policy.ps1 -MinimumDownloadFreeGiB 200
+.\scripts\test-sabnzbd-storage-policy.ps1 -MinimumDownloadFreeGiB 10
 ```
 
-qBittorrent uses the same threshold without touching completed/seeding torrents. Below the threshold it stops admission of new torrents and uses qBittorrent 5.x `stop` only on active incomplete work; after storage returns it restores the prior admission setting and uses `start` only on incomplete torrents it tagged itself. Normal startup performs this reconciliation. If capacity is restored while the stack is already running, first prove the real 200 GiB reserve, then explicitly reconcile and verify—never lower the threshold merely to force recovery:
+qBittorrent uses the same threshold without touching completed/seeding torrents. Below the threshold it stops admission of new torrents and uses qBittorrent 5.x `stop` only on active incomplete work; after storage returns it restores the prior admission setting and uses `start` only on incomplete torrents it tagged itself. Normal startup performs this reconciliation:
 
 ```powershell
-.\scripts\test-storage-readiness.ps1 -MinimumFreeGiB 200
-.\scripts\enforce-qbittorrent-storage-guard.ps1 -MinimumFreeGiB 200
-.\scripts\test-qbittorrent-storage-guard.ps1 -MinimumFreeGiB 200
+.\scripts\test-storage-readiness.ps1 -MinimumFreeGiB 10
+.\scripts\enforce-qbittorrent-storage-guard.ps1 -MinimumFreeGiB 10
+.\scripts\test-qbittorrent-storage-guard.ps1 -MinimumFreeGiB 10
 ```
 
 The last command is read-only validation.

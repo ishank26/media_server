@@ -41,7 +41,7 @@ function Invoke-ArrApi([string]$Service, [int]$Port, [string]$Path) {
 
 function Invoke-ProwlarrApi([string]$Path) {
   $Headers = @{ 'X-Api-Key' = Get-ArrApiKey 'prowlarr' }
-  return Invoke-RestMethod -Headers $Headers -Uri "http://127.0.0.1:9696/api/v1/$Path"
+  return Invoke-RestMethod -Headers $Headers -Uri "http://127.0.0.1:19696/api/v1/$Path"
 }
 
 function ConvertTo-ApiArray($Value) {

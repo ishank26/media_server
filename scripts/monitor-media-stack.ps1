@@ -2,7 +2,7 @@
 param(
   [switch]$Json,
   [ValidateRange(1, 1048576)]
-  [int]$MinimumFreeGiB = 200,
+  [int]$MinimumFreeGiB = 10,
   [switch]$FailOnDegraded
 )
 

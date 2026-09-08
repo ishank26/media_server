@@ -79,13 +79,17 @@ services:
       - BINDERY_DOWNLOAD_DIR=/data/downloads
       - BINDERY_TELEMETRY_DISABLED=true
     volumes:
-      - ${MEDIA_SERVER_ROOT}/config/bindery:/config
+      # Bindery uses SQLite; keep its config/database on Docker's Linux filesystem
+      # so Windows bind-mount locking cannot discard WAL-backed changes on restart.
+      - bindery_config:/config
       - ${MEDIA_SERVER_ROOT}/data/media/books:/data/media/books
       - ${MEDIA_SERVER_ROOT}/data/downloads:/data/downloads
     ports:
       - ${APP_BIND_IP}:8787:8787
     networks:
       - book_usenet
+      - download_control
+      - book_indexer
     restart: unless-stopped
 
   jellyfin:
@@ -175,9 +179,10 @@ services:
     volumes:
       - ${MEDIA_SERVER_ROOT}/config/prowlarr:/config
     ports:
-      - ${APP_BIND_IP}:9696:9696
+      - ${APP_BIND_IP}:19696:9696
     networks:
       - arr_control
+      - book_indexer
     restart: unless-stopped
 
   seerr:
@@ -231,8 +236,9 @@ services:
     container_name: homepage
     environment:
       - TZ=${TZ}
-      - HOMEPAGE_ALLOWED_HOSTS=localhost:3000,127.0.0.1:3000
-      - HOMEPAGE_FILE_QBITTORRENT_KEY=/run/media-server-secrets/homepage/qbittorrent-api-key
+      - HOMEPAGE_ALLOWED_HOSTS=localhost:3000,127.0.0.1:3000,nexis.tail12b732.ts.net:3000
+      - HOMEPAGE_FILE_QBITTORRENT_USER=/run/media-server-secrets/homepage/qbittorrent-username
+      - HOMEPAGE_FILE_QBITTORRENT_PASSWORD=/run/media-server-secrets/homepage/qbittorrent-password
       - HOMEPAGE_FILE_SABNZBD_KEY=/run/media-server-secrets/homepage/sabnzbd-api-key
       - HOMEPAGE_FILE_RADARR_KEY=/run/media-server-secrets/homepage/radarr-api-key
       - HOMEPAGE_FILE_SONARR_KEY=/run/media-server-secrets/homepage/sonarr-api-key
@@ -288,11 +294,15 @@ networks:
   # Bindery and SABnzbd share only this dedicated book-acquisition network.
   # Bindery is intentionally absent from Gluetun/qBittorrent, ARR, Plex, and Jellyfin networks.
   book_usenet:
+  # Bindery reaches Prowlarr only through this dedicated indexer network.
+  book_indexer:
   # Dashboard/availability tools share this management network but reach monitored apps through
   # their existing application networks. Do not attach application services here just for monitoring.
   monitoring_net:
 
 volumes:
+  # Bindery's SQLite database requires Linux filesystem locking/WAL semantics.
+  bindery_config:
   # Named volumes keep Plex's SQLite/config data on the Docker Linux filesystem,
   # avoiding the Windows bind-mount file-locking problem documented by Plex.
   plex_config:

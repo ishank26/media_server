@@ -77,7 +77,7 @@ qBittorrent: http://localhost:8080
 Jellyfin:    http://localhost:8096
 Radarr:      http://localhost:7878
 Sonarr:      http://localhost:8989
-Prowlarr:    http://localhost:9696
+Prowlarr:    http://localhost:19696
 ```
 
 Full VPN/security details: [vpn-verification.md](vpn-verification.md).

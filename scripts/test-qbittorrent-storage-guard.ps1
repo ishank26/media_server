@@ -4,7 +4,7 @@ param(
   [string]$CredentialPath,
   [string]$BaseUri = "http://127.0.0.1:8080",
   [ValidateRange(1, 1048576)]
-  [int]$MinimumFreeGiB = 200
+  [int]$MinimumFreeGiB = 10
 )
 
 $ErrorActionPreference = "Stop"

@@ -108,7 +108,12 @@ Invoke-ContainmentCheck "PLEX_MEDIA_READ_ONLY" {
 
 Invoke-ContainmentCheck "BINDERY_EXACT_NETWORK_ISOLATION" {
   $Networks = @(Get-ContainerNetworkNames -ContainerName "bindery")
-  return ($Networks.Count -eq 1 -and $Networks[0] -match '(^|_)book_usenet$')
+  $Expected = @('book_usenet', 'download_control', 'book_indexer')
+  if ($Networks.Count -ne $Expected.Count) { return $false }
+  foreach ($Suffix in $Expected) {
+    if (-not ($Networks | Where-Object { $_ -match "(^|_)$Suffix$" })) { return $false }
+  }
+  return $true
 }
 
 Invoke-ContainmentCheck "BINDERY_REQUIRED_MOUNTS_RW" {
@@ -167,9 +172,9 @@ Invoke-ContainmentCheck "PROWLARR_CANNOT_RESOLVE_SABNZBD" {
   return ($LASTEXITCODE -ne 0)
 }
 
-Invoke-ContainmentCheck "PROWLARR_CANNOT_RESOLVE_BINDERY" {
+Invoke-ContainmentCheck "PROWLARR_CAN_RESOLVE_BINDERY" {
   & $Docker exec prowlarr getent hosts bindery 2>$null | Out-Null
-  return ($LASTEXITCODE -ne 0)
+  return ($LASTEXITCODE -eq 0)
 }
 
 Invoke-ContainmentCheck "SEERR_CAN_RESOLVE_REQUIRED_APPS" {

@@ -244,7 +244,7 @@ if ($EnvValues.ContainsKey("PLEX_BIND_IP") -and -not [string]::IsNullOrWhiteSpac
 Write-Host "Plex:           http://${PlexHost}:32400/web"
 Write-Host "Radarr:         http://localhost:7878"
 Write-Host "Sonarr:         http://localhost:8989"
-Write-Host "Prowlarr:       http://localhost:9696"
+Write-Host "Prowlarr:       http://localhost:19696"
 Write-Host "Seerr-Jellyfin: http://localhost:5055"
 Write-Host "Seerr-Plex:     http://localhost:5056"
 Write-Host "Homepage:       http://localhost:3000"
