@@ -54,7 +54,7 @@ Folder: /data/media/tv
 
 The media mounts are read-only inside Plex. Radarr and Sonarr remain responsible for writing/importing final media.
 
-The stack publishes only Plex's primary TCP port `32400`, loopback-only by default through `PLEX_BIND_IP=127.0.0.1`. It does not publish Plex discovery/DLNA ports or configure router port forwarding. Do not enable public exposure merely to make Seerr connectivity work; Seerr reaches Plex directly over `plex_net`.
+The stack publishes Plex's primary TCP port `32400` plus the four GDM UDP discovery ports (`32410`, `32412`, `32413`, and `32414`), all bound to the explicit `PLEX_BIND_IP` address. The default remains loopback-only through `PLEX_BIND_IP=127.0.0.1`; using a concrete LAN address permits local TV discovery without exposing Plex on every interface. DLNA ports and router port forwarding remain disabled. Do not enable public exposure merely to make Seerr connectivity work; Seerr reaches Plex directly over `plex_net`.
 
 ## 3. Configure the Plex Seerr instance
 

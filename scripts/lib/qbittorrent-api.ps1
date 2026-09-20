@@ -51,37 +51,68 @@ function Connect-QbittorrentWebApi {
   param(
     [Parameter(Mandatory = $true)]
     [PSCredential]$Credential,
-    [string]$BaseUri = "http://127.0.0.1:8080"
+    [string]$BaseUri = "http://127.0.0.1:8080",
+    [ValidateRange(0, 300)]
+    [int]$StartupRetrySeconds = 45,
+    [ValidateRange(1, 30)]
+    [int]$RetryIntervalSeconds = 2
   )
 
   $NormalizedBaseUri = $BaseUri.TrimEnd('/')
-  $Session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
   $PlainPassword = $Credential.GetNetworkCredential().Password
+  $Deadline = (Get-Date).AddSeconds($StartupRetrySeconds)
+  $LastConnectionError = $null
 
   try {
-    $Request = @{
-      Uri = "$NormalizedBaseUri/api/v2/auth/login"
-      Method = "Post"
-      Body = @{ username = $Credential.UserName; password = $PlainPassword }
-      ContentType = "application/x-www-form-urlencoded"
-      WebSession = $Session
-      Headers = @{ Referer = "$NormalizedBaseUri/" }
-      TimeoutSec = 15
-      UseBasicParsing = $true
+    do {
+      # A newly started qBittorrent can accept TCP connections before the Web API
+      # is ready and reset the first HTTP request. Use a fresh session for each
+      # transient retry so a half-open connection or cookie is never reused.
+      $Session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+      $Request = @{
+        Uri = "$NormalizedBaseUri/api/v2/auth/login"
+        Method = "Post"
+        Body = @{ username = $Credential.UserName; password = $PlainPassword }
+        ContentType = "application/x-www-form-urlencoded"
+        WebSession = $Session
+        Headers = @{ Referer = "$NormalizedBaseUri/" }
+        TimeoutSec = 15
+        UseBasicParsing = $true
+      }
+
+      try {
+        $Response = Invoke-WebRequest @Request
+      }
+      catch {
+        # HTTP responses are definitive (for example bad credentials or a host
+        # validation rejection). Retry only transport failures seen during boot.
+        if ($_.Exception.Response) {
+          throw
+        }
+        $LastConnectionError = $_.Exception.Message
+        if ((Get-Date) -ge $Deadline) {
+          break
+        }
+        Start-Sleep -Seconds $RetryIntervalSeconds
+        continue
+      }
+
+      $LegacyOk = ($Response.StatusCode -eq 200 -and $Response.Content -and $Response.Content.Trim() -eq "Ok.")
+      $NoContentOk = ($Response.StatusCode -eq 204)
+      if (-not ($LegacyOk -or $NoContentOk)) {
+        throw "qBittorrent Web API authentication failed."
+      }
+      return $Session
+    } while ($true)
+
+    if ($StartupRetrySeconds -gt 0) {
+      throw "qBittorrent Web API did not become ready within $StartupRetrySeconds seconds. Last connection error: $LastConnectionError"
     }
-    $Response = Invoke-WebRequest @Request
+    throw $LastConnectionError
   }
   finally {
     $PlainPassword = $null
   }
-
-  $LegacyOk = ($Response.StatusCode -eq 200 -and $Response.Content -and $Response.Content.Trim() -eq "Ok.")
-  $NoContentOk = ($Response.StatusCode -eq 204)
-  if (-not ($LegacyOk -or $NoContentOk)) {
-    throw "qBittorrent Web API authentication failed."
-  }
-
-  return $Session
 }
 
 function Get-QbittorrentPreferences {

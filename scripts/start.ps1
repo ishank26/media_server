@@ -148,6 +148,20 @@ if ($LASTEXITCODE -ne 0) {
   throw "docker compose config failed."
 }
 
+# The Docker Plex instance is authoritative for this stack. A separately
+# installed Windows Plex server can reclaim port 32400 and advertise a second
+# server after login or an updater restart, causing LAN clients to use Relay.
+if ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT) {
+  $NativePlexProcesses = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
+    $_.ProcessName -in @("Plex Media Server", "PlexScriptHost", "Plex Tuner Service") -and
+    $_.Path -and $_.Path.StartsWith((Join-Path $env:ProgramFiles "Plex"), [System.StringComparison]::OrdinalIgnoreCase)
+  })
+  if ($NativePlexProcesses.Count -gt 0) {
+    Write-Host "Stopping competing native Windows Plex process(es)..."
+    $NativePlexProcesses | Stop-Process -Force
+  }
+}
+
 if ($PortForwardingEnabled -and $PortSyncAuthNeedsReload) {
   Write-Host "Port-sync authorization changed; recreating Gluetun/qBittorrent so Gluetun reloads the control policy..."
   & $Docker compose up -d --force-recreate gluetun qbittorrent

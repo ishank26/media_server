@@ -124,9 +124,14 @@ services:
       - ${MEDIA_SERVER_ROOT}/data/media/movies:/data/media/movies:ro
       - ${MEDIA_SERVER_ROOT}/data/media/tv:/data/media/tv:ro
     ports:
-      # Primary Plex web/API port only. Additional discovery/DLNA ports are not
-      # published by default; keep the admin endpoint loopback-only unless explicitly changed.
+      # Bind Plex to the explicitly selected host address. GDM discovery stays
+      # confined to that same address so LAN TV clients can find the direct
+      # server path instead of falling back to bandwidth-limited Plex Relay.
       - ${PLEX_BIND_IP:-127.0.0.1}:32400:32400
+      - ${PLEX_BIND_IP:-127.0.0.1}:32410:32410/udp
+      - ${PLEX_BIND_IP:-127.0.0.1}:32412:32412/udp
+      - ${PLEX_BIND_IP:-127.0.0.1}:32413:32413/udp
+      - ${PLEX_BIND_IP:-127.0.0.1}:32414:32414/udp
     networks:
       - plex_net
     restart: unless-stopped
