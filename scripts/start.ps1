@@ -160,6 +160,20 @@ if ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT) {
     Write-Host "Stopping competing native Windows Plex process(es)..."
     $NativePlexProcesses | Stop-Process -Force
   }
+
+  $PlexBindIp = $EnvValues["PLEX_BIND_IP"]
+  if ($PlexBindIp -and $PlexBindIp -notin @("127.0.0.1", "0.0.0.0")) {
+    $PlexAddress = Get-NetIPAddress -AddressFamily IPv4 -IPAddress $PlexBindIp -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($PlexAddress) {
+      $PlexProfile = Get-NetConnectionProfile -InterfaceIndex $PlexAddress.InterfaceIndex -ErrorAction SilentlyContinue
+      $PlexFirewallRules = @(Get-NetFirewallRule -Enabled True -ErrorAction SilentlyContinue | Where-Object {
+        $_.DisplayName -in @("Media Server Plex LAN TCP", "Media Server Plex LAN Discovery") -and $_.Profile -match "Private"
+      })
+      if ($PlexProfile.NetworkCategory -eq "Private" -and $PlexFirewallRules.Count -lt 2) {
+        Write-Warning "Plex is bound to a Private network without the scoped LAN firewall rules. Run scripts/configure-plex-lan-firewall.ps1 from an elevated PowerShell session."
+      }
+    }
+  }
 }
 
 if ($PortForwardingEnabled -and $PortSyncAuthNeedsReload) {
