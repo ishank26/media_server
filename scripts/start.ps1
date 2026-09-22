@@ -261,6 +261,16 @@ if ($PlexPolicyExit -ne 0) {
   throw "Plex library-scan and private-access policy enforcement failed. Containers were left running for diagnosis."
 }
 
+Write-Host "Validating Plex LAN and account connectivity..."
+$PlexConnectivityExit = Invoke-RepositoryPowerShell -ScriptPath (Join-Path $PSScriptRoot "repair-plex-connectivity.ps1")
+if ($PlexConnectivityExit -eq 1) {
+  Write-Error "Plex connectivity validation failed. Run .\scripts\repair-plex-connectivity.ps1 -Repair (elevated if firewall repair is requested)."
+  exit 1
+}
+if ($PlexConnectivityExit -eq 2) {
+  Write-Warning "Plex connectivity is available but degraded. Run .\scripts\repair-plex-connectivity.ps1 for details."
+}
+
 Write-Host "qBittorrent:   http://localhost:$QbitPort"
 Write-Host "SABnzbd:        http://localhost:8081"
 Write-Host "Bindery:        http://localhost:8787"

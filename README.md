@@ -188,6 +188,22 @@ For private phone access to the primary request UI through Tailscale, see [docs/
 
 ## Plex storage on Windows
 
+### Diagnose and repair Plex connectivity
+
+After a router reset, DHCP change, Windows network-profile change, or Plex account-presence failure, run a read-only diagnosis:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\repair-plex-connectivity.ps1
+```
+
+Apply bounded repairs with:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\repair-plex-connectivity.ps1 -Repair
+```
+
+The command checks the configured bind address, Private network profile, scoped LAN firewall rules, competing native Plex, Docker TCP/GDM port publications, the LAN identity endpoint, Plex account presence, and free storage. Repair can update a stale bind address when the default-route LAN address is unambiguous, recreate Plex, stop a competing native server, enforce the low-storage download guard, refresh the same Plex server claim, and reconcile Tailscale. Run it from elevated PowerShell if firewall rules need rebuilding. It never changes a Public network to Private automatically.
+
 The Plex container uses Docker named volumes `plex_config` and `plex_transcode` instead of a Windows-host bind mount for `/config`. Plex's official Docker documentation warns that Windows Docker bind mounts do not provide the filesystem locking Plex expects for its database. The named volume keeps that database on Docker's Linux filesystem.
 
 This also means `scripts/backup-config.ps1` does **not** back up Plex's named-volume configuration, and `docker compose down -v` would delete it. See [docs/plex-seerr.md](docs/plex-seerr.md) and [docs/backup-restore.md](docs/backup-restore.md).

@@ -10,6 +10,7 @@ $ErrorActionPreference = 'Stop'
 
 . "$PSScriptRoot\common.ps1"
 . "$PSScriptRoot\lib\qbittorrent-api.ps1"
+. "$PSScriptRoot\lib\plex-connectivity.ps1"
 
 function Get-ContainerStatus([string]$Docker, [string]$Name) {
   $Raw = @(& $Docker inspect -f '{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' $Name 2>$null) | Select-Object -First 1
@@ -108,11 +109,19 @@ try {
 
   $PlexContainer = Get-ContainerStatus -Docker $Docker -Name 'plex'
   $PlexHost = (Get-MediaServerEnv)['PLEX_BIND_IP']
-  $Plex = [pscustomobject]@{ state = $(if ($PlexContainer.state -eq 'READY' -and (Get-PlexState) -eq 'READY') { 'READY' } else { 'ERROR' }) }
+  $PlexConnectivity = Get-PlexConnectivityState -MinimumFreeGiB $MinimumFreeGiB
+  $Plex = [pscustomobject]@{
+    state = $(if ($PlexContainer.state -ne 'READY') { 'ERROR' } else { $PlexConnectivity.state })
+    bindIpAssigned = $PlexConnectivity.bindIpAssigned; networkPrivate = $PlexConnectivity.networkPrivate
+    firewallReady = $PlexConnectivity.firewallReady; nativePlexRunning = $PlexConnectivity.nativePlexRunning
+    publishedPortsReady = $PlexConnectivity.publishedPortsReady
+    localEndpointReady = $PlexConnectivity.localEndpointReady; accountPresence = $PlexConnectivity.accountPresence
+    issues = $PlexConnectivity.issues
+  }
   $Tailscale = Get-TailscaleState -PlexHost $PlexHost
 
   $CriticalStates = @($Gluetun.state, $Qbit.state, $Sab.state, $Plex.state, $Tailscale.state)
-  $Overall = if ($CriticalStates -contains 'ERROR') { 'ERROR' } elseif ($LowStorage) { 'DEGRADED' } else { 'READY' }
+  $Overall = if ($CriticalStates -contains 'ERROR') { 'ERROR' } elseif ($LowStorage -or $PlexConnectivity.state -eq 'DEGRADED') { 'DEGRADED' } else { 'READY' }
   $Status = [pscustomobject]@{
     timestamp = (Get-Date).ToString('o')
     overallState = $Overall

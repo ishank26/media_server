@@ -23,6 +23,14 @@ This document records operational lessons from the September 2026 router-reset a
 - The media file and initial transcoder output were not the primary failure. Always check `local`, `relayed`, the player address, and the target bitrate before tuning codecs or hardware transcoding.
 - Plex now publishes GDM UDP ports `32410`, `32412`, `32413`, and `32414` on the explicit `PLEX_BIND_IP`. DLNA and public router forwarding remain disabled.
 
+## A published connection URL does not prove the account sees the server online
+
+- Plex account discovery continued to publish the correct LAN and Tailnet URLs while reporting `presence=false` for `twin_peaks`.
+- Signed-in clients treated the server as unavailable and selected Relay even though direct probes to the advertised LAN and Tailnet URLs returned HTTP 200.
+- Refreshing the existing server claim preserved the machine identity and libraries, restored account presence, and allowed clients to select direct routes again.
+- HTTP 422 responses from Plex's public mapping update can remain when router port forwarding is intentionally disabled. Distinguish that expected public-reachability failure from the account server-presence flag.
+- `test-plex-library-policy.ps1` now requires both the published Tailnet URL and an online account-presence state.
+
 ## Private-profile firewall rules must be explicit
 
 - Run `scripts/configure-plex-lan-firewall.ps1` from an elevated PowerShell session after changing the network profile or reinstalling Docker Desktop.
@@ -61,3 +69,9 @@ This document records operational lessons from the September 2026 router-reset a
 8. On a TV playback attempt, verify Plex Dashboard reports a local/direct connection rather than Indirect/Relay.
 9. For remote playback, connect Tailscale first and verify the route is direct.
 10. Keep at least 10 GiB free; investigate rather than bypassing the storage guard.
+
+# Automated Plex connectivity recovery
+
+The stack now treats Plex connectivity as a multi-layer health check, not merely a running container. `scripts/monitor-media-stack.ps1` detects stale `PLEX_BIND_IP`, a non-Private LAN profile, missing or incorrectly scoped firewall rules, a competing native Plex process, an unreachable LAN endpoint, an account resource whose `presence` is false, and low storage.
+
+Run `powershell -ExecutionPolicy Bypass -File .\scripts\repair-plex-connectivity.ps1` for a read-only diagnosis. Add `-Repair` to stop a competing native Plex process, replace an unassigned bind address with the unambiguous default-route LAN address, recreate Plex, rebuild firewall rules when already elevated and on a Private network, refresh the existing server claim when the local endpoint is healthy but Plex marks that same machine offline, and reconcile Plex/Tailscale policy. Claim repair first creates a preferences backup, uses a short-lived claim helper, preserves the machine identifier and libraries, and removes the helper immediately. The repair deliberately refuses to make a Public network Private; that security decision remains an explicit elevated administrator action. Startup now runs the same validation and stops with the exact recovery command instead of reporting success while clients relay or see the server as offline.

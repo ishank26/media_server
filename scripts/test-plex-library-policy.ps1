@@ -103,6 +103,11 @@ try {
     if ($RegisteredServer.Count -ne 1) {
       throw "Plex account discovery did not return the current server registration."
     }
+    $AccountPresence = ([string]$RegisteredServer[0].presence).Trim().ToLowerInvariant()
+    if ($AccountPresence -notin @("1", "true")) {
+      throw "Plex account discovery returned the current server registration, but marked it offline. Refresh the server claim before trusting published connection URLs."
+    }
+    Write-Host "[PASS] PLEX_ACCOUNT_SERVER_ONLINE"
     $PublishedUrls = @($RegisteredServer[0].Connection | ForEach-Object {
       ([string]$_.uri).TrimEnd('/')
     })
