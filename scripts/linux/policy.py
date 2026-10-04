@@ -1,0 +1,223 @@
+"""Security contracts shared by the Debian controller and offline tests."""
+from pathlib import Path
+import re
+
+RUNTIME_ROOT = Path('/srv/media-server')
+PROJECT = 'media-server'
+NETWORKS = {
+    'gluetun': {'download_control'},
+    'qbittorrent': set(),
+    'sabnzbd': {'usenet_control', 'book_usenet'},
+    'bindery': {'book_usenet', 'download_control', 'book_indexer'},
+    'jellyfin': {'jellyfin_net'}, 'plex': {'plex_net'},
+    'radarr': {'download_control', 'arr_control', 'usenet_control'},
+    'sonarr': {'download_control', 'arr_control', 'usenet_control'},
+    'prowlarr': {'arr_control', 'book_indexer'},
+    'seerr': {'arr_control', 'jellyfin_net'},
+    'seerr-plex': {'arr_control', 'plex_net'},
+    'homepage': {'monitoring_net', 'download_control', 'arr_control',
+                 'usenet_control', 'book_usenet', 'jellyfin_net', 'plex_net'},
+    'uptime-kuma': {'monitoring_net', 'download_control', 'arr_control',
+                    'usenet_control', 'book_usenet', 'jellyfin_net', 'plex_net'},
+}
+# target: (relative source beneath /srv/media-server, read-only)
+MOUNTS = {
+    'gluetun': {'/gluetun': ('config/gluetun', False),
+                '/run/media-server-secrets/gluetun': ('secrets/gluetun', True)},
+    'qbittorrent': {'/config': ('config/qbittorrent', False),
+                   '/data/downloads': ('data/downloads', False)},
+    'sabnzbd': {'/config': ('config/sabnzbd', False),
+               '/data/downloads': ('data/downloads', False)},
+    'bindery': {'/config': ('config/bindery', False),
+               '/data/media/books': ('data/media/books', False),
+               '/data/downloads': ('data/downloads', False)},
+    'jellyfin': {'/config': ('config/jellyfin', False),
+                '/data/media/movies': ('data/media/movies', True),
+                '/data/media/tv': ('data/media/tv', True)},
+    'plex': {'/config': ('config/plex', False),
+             '/transcode': ('cache/plex-transcode', False),
+             '/data/media/movies': ('data/media/movies', True),
+             '/data/media/tv': ('data/media/tv', True)},
+    'radarr': {'/config': ('config/radarr', False),
+               '/data/downloads': ('data/downloads', False),
+               '/data/media/movies': ('data/media/movies', False)},
+    'sonarr': {'/config': ('config/sonarr', False),
+               '/data/downloads': ('data/downloads', False),
+               '/data/media/tv': ('data/media/tv', False)},
+    'prowlarr': {'/config': ('config/prowlarr', False)},
+    'seerr': {'/app/config': ('config/seerr', False)},
+    'seerr-plex': {'/app/config': ('config/seerr-plex', False)},
+    'homepage': {'/app/config': ('config/homepage', False),
+                 '/run/media-server-secrets/homepage': ('secrets/homepage', True),
+                 '/media-data': ('data', True)},
+    'uptime-kuma': {'/app/data': ('config/uptime-kuma', False)},
+}
+PORTS = {'gluetun': (8080, 8080), 'sabnzbd': (8081, 8080),
+         'bindery': (8787, 8787), 'jellyfin': (8096, 8096),
+         'plex': (32400, 32400), 'radarr': (7878, 7878),
+         'sonarr': (8989, 8989), 'prowlarr': (19696, 9696),
+         'seerr': (5055, 5055), 'seerr-plex': (5056, 5055),
+         'homepage': (3000, 3000), 'uptime-kuma': (3001, 3001)}
+QBIT_POLICY = {
+    'current_network_interface': 'tun0', 'upnp': False, 'random_port': False,
+    'web_ui_upnp': False, 'bypass_local_auth': False,
+    'bypass_auth_subnet_whitelist_enabled': False,
+    'web_ui_csrf_protection_enabled': True,
+    'web_ui_clickjacking_protection_enabled': True,
+    'web_ui_host_header_validation_enabled': True,
+    'save_path': '/data/downloads/complete', 'temp_path_enabled': True,
+    'temp_path': '/data/downloads/incomplete',
+}
+PRIVACY_CHECKS = (
+    'GLUETUN_RUNNING', 'GLUETUN_HEALTHY', 'NETWORK_NAMESPACE_SHARED',
+    'TUN0_PRESENT', 'QBIT_SECURITY_POLICY', 'IPV6_DISABLED',
+    'ENCRYPTED_DNS_POLICY', 'NO_LAN_EGRESS_EXCEPTION', 'VPN_IP_RESOLVES',
+    'VPN_IP_DIFFERS_FROM_HOST', 'TCP_HEALTHY_PREFLIGHT', 'DNS_HEALTHY_PREFLIGHT',
+    'KILLSWITCH_BLOCKS_TCP', 'KILLSWITCH_BLOCKS_DNS', 'VPN_RECOVERY_SUCCEEDS',
+)
+GUARD_TAG = 'media-server-low-storage-guard'
+MEMORY_MIB = {'gluetun': 256, 'qbittorrent': 768, 'sabnzbd': 768,
+              'bindery': 512, 'jellyfin': 1536, 'plex': 1024, 'radarr': 512,
+              'sonarr': 512, 'prowlarr': 384, 'seerr': 384, 'seerr-plex': 384,
+              'homepage': 256, 'uptime-kuma': 256}
+CPU_MAX = {name: (3 if name in {'jellyfin', 'plex'} else 2 if name in {'qbittorrent', 'sabnzbd'} else 1)
+           for name in NETWORKS}
+# Pinned Gluetun v3.41.3 Dockerfile/settings defaults; unknown/legacy overrides
+# require review. Never accept Docker nameserver retention or plaintext upstream.
+DNS_VALUES = {'DNS_SERVER': 'on', 'DNS_UPSTREAM_RESOLVER_TYPE': 'dot',
+              'DNS_UPSTREAM_RESOLVERS': 'cloudflare', 'DNS_CACHING': 'on',
+              'DNS_UPSTREAM_IPV6': 'off', 'DNS_ADDRESS': '127.0.0.1',
+              'DNS_KEEP_NAMESERVER': 'off', 'DNS_BLOCK_IPS': '',
+              'DNS_BLOCK_IP_PREFIXES': '', 'DNS_UNBLOCK_HOSTNAMES': '',
+              'DNS_REBINDING_PROTECTION_EXEMPT_HOSTNAMES': '', 'DNS_UPDATE_PERIOD': '24h'}
+
+
+def validate_dns_environment(env):
+    require(env.get('DNS_UPSTREAM_RESOLVER_TYPE') == 'dot'
+            and env.get('DNS_UPSTREAM_IPV6') == 'off', 'Encrypted DNS baseline changed')
+    for key, value in env.items():
+        if key.startswith('DNS_') or key == 'DOT' or key.startswith('DOT_'):
+            require(key in DNS_VALUES and value == DNS_VALUES[key],
+                    'Unsafe/unknown DNS override; pinned encrypted resolver policy required')
+
+
+class GateError(RuntimeError):
+    """Messages must never contain credentials, response bodies, or raw IPs."""
+
+
+def require(condition, message):
+    if not condition:
+        raise GateError(message)
+
+
+def policy_drift(actual, expected=QBIT_POLICY):
+    require(isinstance(actual, dict), 'qBittorrent preferences unavailable')
+    require(all(k in actual for k in expected),
+            'Required qBittorrent preference unsupported; upgrade is blocked')
+    return {k: v for k, v in expected.items()
+            if type(actual[k]) is not type(v) or actual[k] != v}
+
+
+def storage_transition(torrents, recovery=False):
+    require(isinstance(torrents, list), 'qBittorrent torrent state unavailable')
+    selected = []
+    for torrent in torrents:
+        require(isinstance(torrent, dict) and isinstance(torrent.get('progress'), (int, float))
+                and isinstance(torrent.get('state'), str)
+                and isinstance(torrent.get('tags'), str)
+                and isinstance(torrent.get('hash'), str), 'Invalid qBittorrent torrent state')
+        if torrent['progress'] >= 1:
+            continue
+        if recovery:
+            allowed = GUARD_TAG in {t.strip() for t in torrent['tags'].split(',')}
+        else:
+            allowed = torrent['state'] not in {'pausedDL', 'stoppedDL', 'error', 'missingFiles'}
+        if allowed:
+            selected.append(torrent['hash'])
+    return selected, ('start', 'removeTags') if recovery else ('addTags', 'stop')
+
+
+def validate_compose(model, root=RUNTIME_ROOT):
+    """Validate Docker's effective JSON, never a grep over unrendered YAML."""
+    require(set(model.get('services', {})) == set(NETWORKS), 'Service inventory changed')
+    require(set(model.get('networks', {})) == set().union(*NETWORKS.values()),
+            'Network inventory changed')
+    services = model['services']
+    for name, service in services.items():
+        require(service.get('restart') == 'no', f'{name}: automatic restart bypasses gate')
+        require(not service.get('privileged') and not service.get('pid')
+                and not service.get('ipc') and not service.get('extra_hosts')
+                and not service.get('volumes_from') and not service.get('configs')
+                and not service.get('secrets') and not service.get('build'),
+                f'{name}: unreviewed authority')
+        require(set(service.get('cap_add', [])) == ({'NET_ADMIN'} if name == 'gluetun' else set()),
+                f'{name}: unexpected capabilities')
+        devices = service.get('devices', [])
+        if name == 'gluetun':
+            require(len(devices) == 1 and devices[0].get('source') == '/dev/net/tun'
+                    and devices[0].get('target') == '/dev/net/tun', 'Gluetun TUN device changed')
+        else:
+            require(not devices, f'{name}: device access needs a separate reviewed overlay')
+        if name == 'qbittorrent':
+            require(service.get('network_mode') == 'service:gluetun'
+                    and not service.get('networks') and not service.get('ports'),
+                    'qBittorrent must share only the Gluetun namespace')
+            require(service.get('depends_on', {}).get('gluetun', {}).get('condition')
+                    == 'service_healthy', 'qBittorrent healthy dependency missing')
+        else:
+            require(not service.get('network_mode')
+                    and set(service.get('networks', {})) == NETWORKS[name],
+                    f'{name}: network segmentation changed')
+        for net in model['networks'].values():
+            require(not net.get('external') and net.get('driver', 'bridge') == 'bridge'
+                    and not net.get('driver_opts') and not net.get('ipam'),
+                    'Unreviewed network implementation')
+        mounts = service.get('volumes', [])
+        require(len(mounts) == len(MOUNTS[name]), f'{name}: mount count changed')
+        for mount in mounts:
+            target = mount.get('target')
+            require(target in MOUNTS[name], f'{name}: unexpected mount')
+            src, ro = MOUNTS[name][target]
+            require(mount.get('type') == 'bind' and mount.get('source') == str(root / src)
+                    and bool(mount.get('read_only')) == ro
+                    and mount.get('bind', {}).get('create_host_path') is False,
+                    f'{name}: mount boundary changed')
+        ports = service.get('ports', [])
+        require(len(ports) == (1 if name in PORTS else 0), f'{name}: host port count changed')
+        if ports:
+            published, target = PORTS[name]
+            p = ports[0]
+            require(p.get('host_ip') == '127.0.0.1' and str(p.get('published')) == str(published)
+                    and p.get('target') == target and p.get('protocol', 'tcp') == 'tcp',
+                    f'{name}: private host publication changed')
+        image = service.get('image', '')
+        if name in {'gluetun', 'qbittorrent', 'plex', 'seerr', 'seerr-plex'}:
+            require(re.search(r'@sha256:[a-f0-9]{64}$', image) is not None,
+                    f'{name}: immutable image digest required')
+        require(service.get('logging', {}).get('driver') == 'local'
+                and service['logging'].get('options') == {'max-size': '10m', 'max-file': '3'},
+                f'{name}: unbounded logs')
+        memory = str(service.get('mem_limit', '0'))
+        swap = str(service.get('memswap_limit', '0'))
+        require(memory.isdigit() and int(memory) == MEMORY_MIB[name] * 1024 ** 2
+                and swap == memory and service.get('pids_limit') == 512
+                and 0 < float(service.get('cpus', 0)) <= CPU_MAX[name],
+                f'{name}: resource bounds missing')
+    env = services['gluetun'].get('environment', {})
+    validate_dns_environment(env)
+    require(not any(k.startswith('FIREWALL_OUTBOUND') for k in env)
+            and env.get('FIREWALL', 'on') == 'on'
+            and env.get('FIREWALL_ENABLED_DISABLING_IT_SHOOTS_YOU_IN_YOUR_FOOT', 'on') == 'on',
+            'VPN firewall weakened')
+    require(env.get('WIREGUARD_PRIVATE_KEY') in ('', None)
+            and env.get('VPN_SERVICE_PROVIDER') == 'custom'
+            and env.get('VPN_TYPE') == 'wireguard'
+            and env.get('VPN_PORT_FORWARDING') == 'off'
+            and 'HTTP_CONTROL_SERVER_AUTH_DEFAULT_ROLE' not in env,
+            'Unreviewed VPN or control-auth mode')
+    require(env.get('HTTP_CONTROL_SERVER_AUTH_CONFIG_FILEPATH')
+            == '/run/media-server-secrets/gluetun/control-auth.toml', 'Control-auth file changed')
+    sysctls = services['gluetun'].get('sysctls', {})
+    require(str(sysctls.get('net.ipv6.conf.all.disable_ipv6')) == '1'
+            and str(sysctls.get('net.ipv6.conf.default.disable_ipv6')) == '1',
+            'IPv6 baseline changed')
