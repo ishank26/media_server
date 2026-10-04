@@ -7,8 +7,8 @@ live Debian deployment.
 
 | Check | Result | Scope |
 | --- | --- | --- |
-| Effective Linux Compose | PASS | Official standalone Compose v5.6.0 rendered both files with the sanitized Linux example. Structural gate validated service/network/mount/privacy/resource policy without a daemon. |
-| Deterministic Python suite | PASS | 32 tests, including negative topology/port/socket/bind-mount/resource changes, live DNS/LAN/IPv6/resource/duplicate-env drift, owner/root handling, unsafe paths/storage, unknown preference types, safe torrent transitions, lost stop-response cleanup, leaks/recovery failures, actual TCP/DNS probe parsing and unsafe archives. |
+| Effective Linux Compose | PASS | Official standalone Compose v2.38.2 and v5.6.0 rendered both files with the sanitized Linux example. Structural gate validated explicit overlay mount safety plus effective service/network/mount/privacy/resource policy without a daemon. |
+| Deterministic Python suite | PASS | 34 tests under each Compose version, including negative topology/port/socket/bind-mount/resource changes, omitted-false renderer compatibility, strict source/boolean mount checks, live DNS/LAN/IPv6/resource/duplicate-env drift, owner/root handling, unsafe paths/storage, unknown preference types, safe torrent transitions, lost stop-response cleanup, leaks/recovery failures, actual TCP/DNS probe parsing and unsafe archives. |
 | Encrypted synthetic backup/restore | PASS | Official age v1.3.2: disposable config/secrets encrypted, authenticated/extracted, restored, prior state retained, wrong identity and modified ciphertext/checksum refused. No real application databases or credentials used. |
 | Shell/Python syntax | PASS | POSIX entry script parsed and Python modules compiled. |
 | Docker Engine / running stack | NOT RUN | Docker Engine absent on this host during the implementation phase. No containers started. |
@@ -39,6 +39,13 @@ skips when age/age-keygen are unavailable; it was executed successfully for the
 evidence above. A skip must not be recorded as passing encrypted restore.
 CI installs age and verifies both executables before the suite, within a bounded
 five-minute step, so that the roundtrip cannot silently skip there.
+
+The initial [hosted PR check](https://github.com/ishank26/media_server/actions/runs/37234015428/job/111529430909)
+passed the Windows controls and encrypted roundtrip, but its Compose 2.38.2
+renderer omitted `create_host_path: false` from JSON. The same two mount assertion
+failures were reproduced with that official binary. After the compatibility
+correction, all 34 tests passed locally with both 2.38.2 and 5.6.0, including the
+encrypted roundtrip without skips. The hosted retry remains pending here.
 
 Independent review identified and corrected the trusted root/user ownership path,
 live VPN environment checks (including duplicate keys and unsafe DNS overrides),

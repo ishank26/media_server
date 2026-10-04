@@ -1,5 +1,6 @@
 """Security contracts shared by the Debian controller and offline tests."""
 from pathlib import Path
+import json
 import re
 
 RUNTIME_ROOT = Path('/srv/media-server')
@@ -137,8 +138,42 @@ def storage_transition(torrents, recovery=False):
     return selected, ('start', 'removeTags') if recovery else ('addTags', 'stop')
 
 
+def linux_mount_overlay():
+    path = Path(__file__).resolve().parents[2] / 'compose.linux.yaml'
+    try:
+        source = '\n'.join(line for line in path.read_text().splitlines()
+                           if not line.lstrip().startswith('#'))
+        return json.loads(source)
+    except (OSError, ValueError):
+        raise GateError('Linux overlay source unavailable or invalid') from None
+
+
+def validate_mount_overlay(overlay):
+    """Attest explicit no-auto-create source before interpreting omitted false JSON."""
+    require(isinstance(overlay, dict) and set(overlay.get('services', {})) == set(MOUNTS),
+            'Linux overlay mount inventory changed')
+    for name, expected in MOUNTS.items():
+        mounts = overlay['services'][name].get('volumes', [])
+        require(isinstance(mounts, list) and len(mounts) == len(expected),
+                f'{name}: Linux overlay mount count changed')
+        seen = set()
+        for mount in mounts:
+            require(isinstance(mount, dict) and set(mount) == {'type', 'source', 'target', 'read_only', 'bind'},
+                    f'{name}: Linux overlay requires explicit long bind syntax')
+            target = mount['target']
+            require(target in expected and target not in seen, f'{name}: Linux overlay mount target changed')
+            seen.add(target)
+            src, ro = expected[target]
+            binding = mount['bind']
+            require(mount['type'] == 'bind' and mount['source'] == '${MEDIA_SERVER_ROOT}/' + src
+                    and mount['read_only'] is ro and isinstance(binding, dict)
+                    and set(binding) == {'create_host_path'} and binding['create_host_path'] is False,
+                    f'{name}: Linux overlay mount safety changed')
+
+
 def validate_compose(model, root=RUNTIME_ROOT):
     """Validate Docker's effective JSON, never a grep over unrendered YAML."""
+    validate_mount_overlay(linux_mount_overlay())
     require(set(model.get('services', {})) == set(NETWORKS), 'Service inventory changed')
     require(set(model.get('networks', {})) == set().union(*NETWORKS.values()),
             'Network inventory changed')
@@ -178,9 +213,16 @@ def validate_compose(model, root=RUNTIME_ROOT):
             target = mount.get('target')
             require(target in MOUNTS[name], f'{name}: unexpected mount')
             src, ro = MOUNTS[name][target]
+            binding = mount.get('bind')
+            # Compose 2.38.2/compose-go 2.7.1 serializes this bool with omitempty,
+            # but maps the original false to Engine CreateMountpoint=false.
+            # Accept omission only inside its present bind object, after the
+            # independent source attestation above. True/null/string/number and
+            # unknown options never qualify as a false value.
             require(mount.get('type') == 'bind' and mount.get('source') == str(root / src)
-                    and bool(mount.get('read_only')) == ro
-                    and mount.get('bind', {}).get('create_host_path') is False,
+                    and mount.get('read_only', False) is ro and isinstance(binding, dict)
+                    and set(binding) <= {'create_host_path'}
+                    and binding.get('create_host_path', False) is False,
                     f'{name}: mount boundary changed')
         ports = service.get('ports', [])
         require(len(ports) == (1 if name in PORTS else 0), f'{name}: host port count changed')

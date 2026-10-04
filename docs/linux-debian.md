@@ -5,6 +5,12 @@ scripts and existing Windows deployment remain available. Linux uses
 `compose.linux.yaml` together with the original Compose file and the native
 `scripts/linux/media-server` controller. The overlay uses JSON syntax, which is
 valid YAML and avoids introducing YAML libraries into the runtime controller.
+The gate validates every overlay mount's explicit boolean
+`bind.create_host_path: false`, source, target, type and access mode before
+checking Docker's rendered configuration. Compose 2.38.2 omits false booleans
+from rendered JSON; a present empty bind object is accepted only after this
+source validation. True, null, strings, numbers and unknown bind options reject
+the gate. Compose 2.38.2 and 5.6.0 have both passed the offline suite.
 
 This implementation is staged, **not a deployed or production-validated stack**.
 Docker and owner credentials are prerequisites. Offline checks and a disposable
@@ -219,3 +225,7 @@ completed TCP connections from application failures.
 [BusyBox's resolver implementation](https://github.com/mirror/busybox/blob/master/networking/nslookup.c)
 prints responder metadata for every received packet, including error/malformed
 replies, so only an otherwise empty timeout is treated as no response.
+Compose 2.38.2 uses [compose-go 2.7.1](https://github.com/docker/compose/blob/v2.38.2/go.mod),
+whose [bind boolean serialization](https://github.com/compose-spec/compose-go/blob/v2.7.1/types/types.go#L543)
+omits false values; the same boolean maps to the Engine's
+[CreateMountpoint option](https://github.com/docker/compose/blob/v2.38.2/pkg/compose/create.go#L1143).

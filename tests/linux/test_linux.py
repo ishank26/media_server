@@ -17,6 +17,7 @@ from unittest.mock import patch, Mock
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / 'scripts/linux'))
 import media_server as native
+import policy
 from apps import validate_arr, quality_resolutions, sab_size, sab_offline_preflight
 from policy import (GateError, MOUNTS, QBIT_POLICY, PRIVACY_CHECKS, GUARD_TAG, MEMORY_MIB, CPU_MAX,
                     policy_drift, storage_transition, validate_compose)
@@ -42,6 +43,42 @@ class ComposeTests(unittest.TestCase):
 
     def test_official_compose_effective_policy(self):
         validate_compose(self.model)
+
+    def test_omitted_false_json_requires_explicit_source_and_present_bind(self):
+        model = copy.deepcopy(self.model)
+        for service in model['services'].values():
+            for mount in service['volumes']:
+                mount['bind'].pop('create_host_path', None)
+        validate_compose(model)
+        # A valid rendered model cannot hide an unsafe/implicit overlay source.
+        overlay = copy.deepcopy(policy.linux_mount_overlay())
+        overlay['services']['bindery']['volumes'][0]['bind'].pop('create_host_path')
+        with patch.object(policy, 'linux_mount_overlay', return_value=overlay), self.assertRaises(GateError):
+            validate_compose(model)
+        for binding in (None, {'create_host_path': True}, {'create_host_path': None},
+                        {'create_host_path': 'false'}, {'create_host_path': 0},
+                        {'propagation': 'rshared'}):
+            altered = copy.deepcopy(model)
+            altered['services']['bindery']['volumes'][0]['bind'] = binding
+            with self.subTest(binding=binding), self.assertRaises(GateError):
+                validate_compose(altered)
+
+    def test_overlay_mount_boundaries_and_strict_false_values(self):
+        baseline = policy.linux_mount_overlay()
+        edits = [lambda v: v['bind'].update(create_host_path=True),
+                 lambda v: v['bind'].update(create_host_path=None),
+                 lambda v: v['bind'].update(create_host_path='false'),
+                 lambda v: v['bind'].update(create_host_path=0),
+                 lambda v: v.update(read_only=0),
+                 lambda v: v.update(type='volume'),
+                 lambda v: v.update(source='${MEDIA_SERVER_ROOT}/data'),
+                 lambda v: v.update(target='/unexpected'),
+                 lambda v: v['bind'].update(propagation='rshared')]
+        for number, edit in enumerate(edits):
+            overlay = copy.deepcopy(baseline)
+            edit(overlay['services']['bindery']['volumes'][0])
+            with self.subTest(regression=number), self.assertRaises(GateError):
+                policy.validate_mount_overlay(overlay)
 
     def test_reject_security_regressions(self):
         edits = [

@@ -82,6 +82,7 @@ jobs:
           sudo apt-get install --no-install-recommends --yes age
           command -v age
           command -v age-keygen
+          docker compose version
           sh -n scripts/linux/media-server
           python3 -m compileall -q scripts/linux
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests/linux -v
