@@ -45,7 +45,9 @@ passed the Windows controls and encrypted roundtrip, but its Compose 2.38.2
 renderer omitted `create_host_path: false` from JSON. The same two mount assertion
 failures were reproduced with that official binary. After the compatibility
 correction, all 34 tests passed locally with both 2.38.2 and 5.6.0, including the
-encrypted roundtrip without skips. The hosted retry remains pending here.
+encrypted roundtrip without skips. The [hosted retry for `0ae4c9b`](https://github.com/ishank26/media_server/actions/runs/37234550970)
+passed the complete security-static workflow, including the Windows controls,
+34 Linux tests and encrypted roundtrip.
 
 Independent review identified and corrected the trusted root/user ownership path,
 live VPN environment checks (including duplicate keys and unsafe DNS overrides),
