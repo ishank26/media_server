@@ -359,10 +359,7 @@ class Stack:
                 f'{name}: live resource bounds drift')
 
     def stopped(self):
-        for name in NETWORKS:
-            item = self.inspect(name, required=False)
-            require(not item or not item['State'].get('Running'),
-                    'Stop every managed service before configuration backup/restore')
+        service_stop_states(self, NETWORKS)
 
     def stop_qbit(self):
         result = self.compose('stop', '--timeout', '20', 'qbittorrent', checked=False)
@@ -506,6 +503,41 @@ def validate_secrets(root):
             'Gluetun least-privilege authorization drift')
     path = root / 'secrets/qbittorrent/credential.json'
     protected(path)
+
+
+INITIAL_EMPTY_SECRET_FILES = frozenset({
+    'secrets/homepage/qbittorrent-username',
+    'secrets/homepage/qbittorrent-password',
+    'secrets/homepage/sabnzbd-api-key',
+    'secrets/homepage/radarr-api-key',
+    'secrets/homepage/sonarr-api-key',
+})
+
+
+def validate_initial_empty_secret_state(root):
+    """Accept only the empty secret layout created before owner credentials exist."""
+    root = Path(root)
+    secrets_root = root / 'secrets'
+    protected(secrets_root, directory=True)
+    expected = INITIAL_EMPTY_SECRET_FILES | {
+        'secrets', 'secrets/gluetun', 'secrets/homepage', 'secrets/qbittorrent'}
+    actual = {path.relative_to(root).as_posix()
+              for path in (secrets_root, *secrets_root.rglob('*'))}
+    require(actual == expected,
+            'Initial restore check requires only the allowlisted empty secret placeholders')
+    for rel in ('secrets', 'secrets/gluetun', 'secrets/homepage', 'secrets/qbittorrent'):
+        protected(root / rel, directory=True)
+    for rel in INITIAL_EMPTY_SECRET_FILES:
+        path = root / rel
+        protected(path)
+        require(path.stat().st_size == 0,
+                'Initial restore check refuses populated secret placeholders')
+    for rel in ('config/gluetun/wireguard/wg0.conf',
+                'secrets/qbittorrent/credential.json'):
+        path = root / rel
+        no_symlinks(path)
+        require(not path.exists(),
+                'Initial restore check refuses VPN or qBittorrent credentials')
 
 
 def init_runtime():
@@ -839,8 +871,8 @@ def service_stop_states(stack, services):
         if item is None:
             states[name] = 'absent'
             continue
-        state = item.get('State')
-        require(isinstance(state, dict) and type(state.get('Running')) is bool
+        state = item.get('State') if type(item) is dict else None
+        require(type(state) is dict and type(state.get('Running')) is bool
                 and state['Running'] is False,
                 f'{name}: existing container is not proven stopped')
         states[name] = 'stopped'
@@ -992,7 +1024,7 @@ def validate_archive(tar, max_bytes):
     return members
 
 
-def decrypt_archive(stack, archive, identity, tmp):
+def decrypt_archive(stack, archive, identity, tmp, initial_empty_secrets=False):
     archive, identity = Path(archive).resolve(), Path(identity).absolute()
     protected(archive)
     protected(identity)
@@ -1030,18 +1062,27 @@ def decrypt_archive(stack, archive, identity, tmp):
                                   or destination / 'secrets/homepage' in path.parents):
             os.chown(path, *primary_identity())
     load_env(destination / 'stack.env')
-    validate_secrets(destination)
+    if initial_empty_secrets:
+        validate_initial_empty_secret_state(destination)
+    else:
+        validate_secrets(destination)
     return destination
 
 
-def restore(stack, archive, identity, check_only=True):
+def restore(stack, archive, identity, check_only=True, initial_empty_secrets=False):
+    require(not initial_empty_secrets or check_only,
+            'Initial empty-secret validation is available only in read-only restore-check mode')
     stack.config()
     stack.stopped()
     validate_storage(stack.root, int(stack.env['MINIMUM_FREE_GIB']), require_free=False)
     with tempfile.TemporaryDirectory(prefix='.restore-', dir=stack.root / 'state') as tmp:
-        destination = decrypt_archive(stack, archive, identity, tmp)
+        destination = decrypt_archive(stack, archive, identity, tmp,
+                                      initial_empty_secrets=initial_empty_secrets)
         if check_only:
-            print('RESTORE CHECK PASSED: encrypted archive authenticated, bounded and extracted privately; services remain stopped.')
+            if initial_empty_secrets:
+                print('INITIAL RESTORE CHECK PASSED: encrypted archive authenticated, bounded and extracted privately; only the exact empty initial-secret layout was found. Services remain stopped; application database restore is unverified.')
+            else:
+                print('RESTORE CHECK PASSED: encrypted archive authenticated, bounded and extracted privately; services remain stopped.')
             return
         saved = stack.root / ('before-restore-' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S') + '-' + secrets.token_hex(4))
         saved.mkdir(mode=0o700)
@@ -1099,7 +1140,7 @@ def cli(argv=None):
     wg.add_argument('source')
     backup_parser = sub.add_parser('backup')
     backup_parser.add_argument('--recipient', required=True)
-    for name in ('restore-check', 'restore'):
+    for name in ('restore-check', 'restore-check-initial', 'restore'):
         restore_parser = sub.add_parser(name)
         restore_parser.add_argument('archive')
         restore_parser.add_argument('--identity', required=True)
@@ -1174,6 +1215,9 @@ def cli(argv=None):
             backup(stack, args.recipient)
         elif args.operation in {'restore-check', 'restore'}:
             restore(stack, args.archive, args.identity, check_only=args.operation == 'restore-check')
+        elif args.operation == 'restore-check-initial':
+            restore(stack, args.archive, args.identity, check_only=True,
+                    initial_empty_secrets=True)
     return 0
 
 

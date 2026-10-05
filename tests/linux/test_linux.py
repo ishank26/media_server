@@ -269,6 +269,28 @@ class StreamerStartupTests(unittest.TestCase):
         self.assertIs(states['jellyfin']['State']['Running'], False)
 
 
+class StoppedProofTests(unittest.TestCase):
+    def stack(self, gluetun=None):
+        states = {name: None for name in policy.NETWORKS}
+        states['gluetun'] = gluetun
+        stack = native.Stack.__new__(native.Stack)
+        stack.inspect = Mock(side_effect=lambda name, required=True: states[name])
+        return stack
+
+    def test_absent_or_exact_boolean_false_is_proven_stopped(self):
+        native.Stack.stopped(self.stack())
+        native.Stack.stopped(self.stack({'State': {'Running': False}}))
+
+    def test_missing_unknown_or_truthy_state_never_proves_stopped(self):
+        for item in ({}, {'State': {}}, {'State': {'Running': None}},
+                     {'State': {'Running': 0}}, {'State': {'Running': 1}},
+                     {'State': {'Running': True}},
+                     {'State': {'Running': 'false'}}, {'State': None},
+                     {'State': []}, [], False, 0, 'false'):
+            with self.subTest(item=item), self.assertRaises(GateError):
+                native.Stack.stopped(self.stack(item))
+
+
 class LocalTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -312,6 +334,45 @@ class LocalTests(unittest.TestCase):
         link.symlink_to(path)
         with self.assertRaises(GateError):
             native.protected(link)
+
+    def test_initial_empty_secret_layout_rejects_extra_dirs_files_and_values(self):
+        for rel in ('secrets', 'secrets/gluetun', 'secrets/homepage', 'secrets/qbittorrent'):
+            (self.root / rel).mkdir(mode=0o700, parents=True, exist_ok=True)
+            (self.root / rel).chmod(0o700)
+        for rel in native.INITIAL_EMPTY_SECRET_FILES:
+            path = self.root / rel
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            native.atomic_write(path, '')
+        native.validate_initial_empty_secret_state(self.root)
+
+        placeholder = self.root / sorted(native.INITIAL_EMPTY_SECRET_FILES)[0]
+        native.atomic_write(placeholder, 'unexpected')
+        with self.assertRaises(GateError):
+            native.validate_initial_empty_secret_state(self.root)
+        native.atomic_write(placeholder, '')
+
+        extra_directory = self.root / 'secrets/unexpected'
+        extra_directory.mkdir(mode=0o700)
+        with self.assertRaises(GateError):
+            native.validate_initial_empty_secret_state(self.root)
+        extra_directory.rmdir()
+
+        control_secret = self.root / 'secrets/gluetun/control-auth.toml'
+        native.atomic_write(control_secret, '')
+        with self.assertRaises(GateError):
+            native.validate_initial_empty_secret_state(self.root)
+        control_secret.unlink()
+
+        wireguard = self.root / 'config/gluetun/wireguard/wg0.conf'
+        native.atomic_write(wireguard, 'fixture')
+        with self.assertRaises(GateError):
+            native.validate_initial_empty_secret_state(self.root)
+        wireguard.unlink()
+
+        credential = self.root / 'secrets/qbittorrent/credential.json'
+        native.atomic_write(credential, '{}')
+        with self.assertRaises(GateError):
+            native.validate_initial_empty_secret_state(self.root)
 
     def test_trusted_root_accepts_user_initialized_runtime_without_docker_group(self):
         path = self.env_file()
@@ -426,6 +487,42 @@ class LocalTests(unittest.TestCase):
             archive.write_bytes(archive.read_bytes()[:-1] + b'x')
             with self.assertRaises(GateError):
                 native.restore(stack, archive, identity, check_only=True)
+
+    @unittest.skipUnless(shutil.which('age') and shutil.which('age-keygen'), 'age tools unavailable; encrypted roundtrip not run')
+    def test_initial_restore_check_is_narrow_and_preserves_full_credential_gate(self):
+        self.env_file()
+        app_config = self.root / 'config/jellyfin/initial-config-fixture'
+        native.atomic_write(app_config, 'before-restore-check')
+        homepage = self.root / 'secrets/homepage'
+        homepage.mkdir(mode=0o700, exist_ok=True)
+        for rel in native.INITIAL_EMPTY_SECRET_FILES:
+            path = self.root / rel
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            native.atomic_write(path, '')
+        (self.root / 'config/gluetun/wireguard').mkdir(mode=0o700, parents=True, exist_ok=True)
+        stack = SimpleNamespace(root=self.root, env={'MINIMUM_FREE_GIB': '200'},
+                                config=lambda: None, stopped=lambda: None)
+        identity = self.root / 'state/initial-identity'
+        native.command(['age-keygen', '--output', str(identity)])
+        identity.chmod(0o600)
+        recipient = native.command(['age-keygen', '-y', str(identity)]).stdout.decode().strip()
+        with patch.object(native, 'validate_storage'), patch.object(native, 'RUNTIME_ROOT', self.root), \
+             redirect_stdout(io.StringIO()):
+            native.backup(stack, recipient)
+            archive = next((self.root / 'backups').glob('*.age'))
+            # The production path remains strict about missing VPN and qB credentials.
+            with self.assertRaises((GateError, OSError)):
+                native.restore(stack, archive, identity, check_only=True)
+            # This explicit mode validates encryption, extraction and only the exact
+            # pre-credential secret layout; it cannot install the restored files.
+            native.restore(stack, archive, identity, check_only=True, initial_empty_secrets=True)
+            with self.assertRaises(GateError):
+                native.restore(stack, archive, identity, check_only=False,
+                               initial_empty_secrets=True)
+            self.assertEqual(app_config.read_text(), 'before-restore-check')
+            self.assertFalse(list(self.root.glob('before-restore-*')))
+            self.assertFalse((self.root / 'config/gluetun/wireguard/wg0.conf').exists())
+            self.assertFalse((self.root / 'secrets/qbittorrent/credential.json').exists())
 
 
 class TorrentTests(unittest.TestCase):
