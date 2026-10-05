@@ -4,12 +4,12 @@
     "jellyfin": {
       "devices": [
         {
-          "source": "/dev/dri/by-path/pci-${JELLYFIN_INTEL_PCI}-render",
+          "source": "/dev/dri/by-path/pci-${INTEL_PCI}-render",
           "target": "/dev/dri/renderD128",
           "permissions": "rw"
         }
       ],
-      "group_add": ["${JELLYFIN_RENDER_GID}"]
+      "group_add": ["${INTEL_RENDER_GID}"]
     }
   }
 }

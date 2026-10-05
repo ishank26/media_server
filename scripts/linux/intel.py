@@ -20,12 +20,14 @@ CONTAINER_NODE = '/dev/dri/renderD128'
 
 def validate_options(values):
     require(values['JELLYFIN_INTEL_ACCELERATION'] in {'off', 'on'}, 'Unknown Jellyfin acceleration mode')
-    require(re.fullmatch(r'[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]', values['JELLYFIN_INTEL_PCI']),
+    require(values['PLEX_INTEL_ACCELERATION'] in {'off', 'on'}, 'Unknown Plex acceleration mode')
+    require(re.fullmatch(r'[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]', values['INTEL_PCI']),
             'Intel PCI address must be a canonical full BDF')
-    gid = values['JELLYFIN_RENDER_GID']
-    require(not gid if values['JELLYFIN_INTEL_ACCELERATION'] == 'off'
+    gid = values['INTEL_RENDER_GID']
+    enabled = values['JELLYFIN_INTEL_ACCELERATION'] == 'on' or values['PLEX_INTEL_ACCELERATION'] == 'on'
+    require(not gid if not enabled
             else re.fullmatch(r'[1-9][0-9]{0,9}', gid) and int(gid) < 2 ** 31,
-            'Set the verified render GID only for explicit Intel opt-in')
+            'Set the verified render GID only for an explicit Intel opt-in')
 
 
 def inspect_device(bdf, expected_gid=None):
@@ -65,31 +67,39 @@ def inspect_device(bdf, expected_gid=None):
         raise GateError('Intel device identity/permissions unavailable; acceleration stays blocked') from None
 
 
-def validate_overlay(path):
+def validate_overlay(path, service):
+    require(service in {'jellyfin', 'plex'}, 'Intel overlay service is not approved')
     try:
         value = json.loads('\n'.join(l for l in path.read_text().splitlines() if not l.startswith('#')))
     except (OSError, ValueError):
         raise GateError('Intel overlay unavailable or invalid') from None
-    expected = {'services': {'jellyfin': {'devices': [{'source': '/dev/dri/by-path/pci-${JELLYFIN_INTEL_PCI}-render',
-                 'target': CONTAINER_NODE, 'permissions': 'rw'}], 'group_add': ['${JELLYFIN_RENDER_GID}']}}}
+    expected = {'services': {service: {'devices': [{'source': '/dev/dri/by-path/pci-${INTEL_PCI}-render',
+                 'target': CONTAINER_NODE, 'permissions': 'rw'}], 'group_add': ['${INTEL_RENDER_GID}']}}}
     require(value == expected, 'Intel overlay may grant only one render node and its group')
 
 
-def live_devices(name, host, intel, uid, gid):
+def live_devices(name, host, intel, uid, gid, intel_services=()):
     require(not host.get('DeviceRequests') and not host.get('DeviceCgroupRules')
             and host.get('Runtime', 'runc') in {'runc', ''}, 'Unreviewed live GPU/runtime authority')
     devices = host.get('Devices') or []
     if name == 'gluetun':
         expected = [{'PathOnHost': '/dev/net/tun', 'PathInContainer': '/dev/net/tun', 'CgroupPermissions': 'rwm'}]
-    elif name == 'jellyfin' and intel is not None:
+    elif name in intel_services and intel is not None:
         expected = [{'PathOnHost': intel['source'], 'PathInContainer': CONTAINER_NODE, 'CgroupPermissions': 'rw'}]
     else:
         expected = []
     require(devices == expected, f'{name}: live device mapping drift')
-    require(host.get('GroupAdd') in ([str(intel['gid'])],) if name == 'jellyfin' and intel is not None
+    require(host.get('GroupAdd') in ([str(intel['gid'])],) if name in intel_services and intel is not None
             else not host.get('GroupAdd'), f'{name}: live supplementary group drift')
     cache = {'/transcode': transcode_tmpfs(uid, gid)} if name == 'jellyfin' else {}
     require((host.get('Tmpfs') or {}) == cache, f'{name}: live bounded cache drift')
+    if name == 'plex':
+        mounts = host.get('Mounts') or []
+        transcode = [m for m in mounts if m.get('Target') == '/transcode']
+        require(len(transcode) == 1 and transcode[0].get('Type') == 'tmpfs'
+                and transcode[0].get('TmpfsOptions') == {'SizeBytes': 536870912, 'Mode': 1023}
+                and transcode[0].get('ReadOnly', False) is False,
+                'Plex live transcode tmpfs size/mode drift')
 
 
 def encoding_policy(enabled):
@@ -102,14 +112,15 @@ def encoding_policy(enabled):
             'EnableSegmentDeletion': 'true', 'SegmentKeepSeconds': '30'}
 
 
-def cache_statistics(payload):
+def cache_statistics(payload, service='jellyfin'):
     match = re.fullmatch(rb'tmpfs:([0-9]+):([0-9]+)', payload)
     require(match is not None and int(match[1]) * int(match[2]) == 536870912,
-            'Jellyfin transcode cache is not the bounded 512 MiB tmpfs')
+            f'{service.capitalize()} transcode cache is not the bounded 512 MiB tmpfs')
 
 
 def capabilities(stack):
-    require(stack.intel is not None, 'Intel acceleration must be explicitly opted in')
+    require(stack.intel is not None and 'jellyfin' in stack.intel_services,
+            'Jellyfin Intel acceleration must be explicitly opted in')
     uid = stack.env['MEDIA_SERVER_UID']
     groups = stack.execute('jellyfin', 'id', '-G', user=uid).stdout.decode().split()
     require(str(stack.intel['gid']) in groups, 'Jellyfin service UID lacks render group access')
@@ -118,6 +129,15 @@ def capabilities(stack):
     result = stack.execute('jellyfin', 'env', 'LIBVA_DRIVER_NAME=iHD', VAINFO,
                            '--display', 'drm', '--device', CONTAINER_NODE, user=uid)
     validate_vainfo(result.stdout)
+
+
+def plex_capabilities(stack):
+    require(stack.intel is not None and 'plex' in stack.intel_services,
+            'Plex Intel acceleration must be explicitly opted in')
+    groups = stack.execute('plex', 'id', '-G', 'plex', user='plex').stdout.decode().split()
+    require(str(stack.intel['gid']) in groups, 'Plex service user lacks the render group')
+    for mode in ('-r', '-w'):
+        stack.execute('plex', 'test', mode, CONTAINER_NODE, user='plex')
 
 
 def validate_vainfo(payload):
@@ -171,7 +191,8 @@ def configure(stack, protect, write):
     # Retain the complete prior configuration for local rollback; no overwrite.
     previous = path.with_name('encoding.before-native-' + os.urandom(6).hex() + '.xml')
     write(previous, original)
-    for key, value in encoding_policy(stack.intel is not None).items():
+    enabled = 'jellyfin' in stack.intel_services
+    for key, value in encoding_policy(enabled).items():
         element = xml.find(key)
         if element is None:
             element = ET.SubElement(xml, key)
@@ -180,10 +201,10 @@ def configure(stack, protect, write):
     if codecs is None:
         codecs = ET.SubElement(xml, 'HardwareDecodingCodecs')
     codecs.clear()
-    if stack.intel is not None:
+    if enabled:
         ET.SubElement(codecs, 'string').text = 'h264'
     write(path, ET.tostring(xml, encoding='utf-8', xml_declaration=True))
-    encoding_check(stack.root, stack.intel is not None, protect)
+    encoding_check(stack.root, enabled, protect)
 
 
 def ffmpeg_commands(directory):
@@ -215,8 +236,9 @@ def fixture_result(payload):
 
 def acceptance(stack, protect):
     stack.config()
-    require(stack.intel is not None, 'Intel acceleration is OFF; no GPU acceptance runs')
-    stack.containment()
+    require(stack.intel is not None and 'jellyfin' in stack.intel_services,
+            'Jellyfin Intel acceleration is OFF; no GPU acceptance runs')
+    stack.containment(('jellyfin',))
     encoding_check(stack.root, True, protect)
     uid = stack.env['MEDIA_SERVER_UID']
     run = lambda *args: stack.execute('jellyfin', *args, user=uid)

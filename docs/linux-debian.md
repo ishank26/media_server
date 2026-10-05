@@ -13,28 +13,33 @@ source validation. True, null, strings, numbers and unknown bind options reject
 the gate. Compose 2.38.2 and 5.6.0 have both passed the offline suite.
 
 This implementation is staged, **not a deployed or production-validated stack**.
-Docker and owner credentials are prerequisites. Offline checks and a disposable
-encrypted restore test have passed; live VPN, applications, Intel transcoding,
-private remote clients and reboot acceptance have not been tested on Debian.
-See [linux-validation.md](linux-validation.md).
+Offline checks and a disposable encrypted restore test have passed, and the
+trusted owner completed a bounded host VAAPI synthetic test. The VPN gate,
+containerized application transcoding, Plex account/client acceptance, private
+remote clients and reboot acceptance remain unverified. See
+[linux-validation.md](linux-validation.md).
 
-The Intel and bounded-cache additions have passed independent review of the
-prepared source. Activation still requires host validation and the live tests
-below; source review does not accept a deployed release.
+The earlier Jellyfin Intel and bounded-cache foundation passed independent
+review. The Plex/startup continuation has passed independent source review. Activation
+still requires the live tests below; source review does not accept a deployed
+release.
 
 ## Runtime and authority
 
 The owner primarily streams with Plex. Keep Plex and Seerr-Plex as the primary
 playback/request path; Jellyfin is the initial controlled Intel test service.
-The optional Jellyfin overlay grants no GPU to Plex. A passing Jellyfin synthetic
-test cannot be used as Plex acceleration evidence.
+Jellyfin and Plex have separate default-off Intel overlays. Plex receives no GPU
+unless `PLEX_INTEL_ACCELERATION=on` is explicitly set after its account and
+hardware prerequisites are confirmed. That setting grants one verified Intel
+render node; it does not enable Plex's hardware option in the Web App. A passing
+Jellyfin synthetic test cannot be used as Plex acceleration evidence.
 
 Plex acceptance should use the owner's normal client: claim the server locally,
 check authenticated private connectivity and library roots, then play one small
 personal-media item and observe Direct Play/Direct Stream versus conversion.
-Force a separate bounded transcode for resource measurements. Plex hardware
-acceleration needs its own reviewed Intel grant/configuration and a live Plex
-session; it is not enabled by this overlay. Plex's current [hardware streaming
+Force a separate bounded transcode for resource measurements. Plex's prepared
+Intel grant remains off unless separately opted in after account and host
+prerequisites are confirmed. Plex's current [hardware streaming
 requirements](https://support.plex.tv/articles/115002178853-using-hardware-accelerated-streaming/)
 include Plex Pass. Its [remote playback account requirements](https://support.plex.tv/articles/requirements-for-remote-playback-of-personal-media/)
 can also apply; test the actual private-client classification rather than
@@ -53,7 +58,6 @@ All state lives outside Git:
   secrets/homepage/             # widget credential files
   data/downloads/{complete,incomplete}/
   data/media/{movies,tv,books}/
-  cache/plex-transcode/         # temporary data, excluded from backup
   state/                       # lock, sanitized privacy evidence, storage guard
   backups/                     # encrypted archives and checksums
 ```
@@ -65,11 +69,15 @@ reserve preserves the last documented Windows production policy. The controller
 refuses a lower value. It never mounts or migrates the Crucial X6; changing this
 storage policy requires a separately reviewed, owner-authorized migration.
 
-`ishank` is the explicitly trusted primary account. Initialize as that user after
-trusted administration prepares its mode-0700 directory. Runtime settings and
-secrets may be owned by that account or root. Privileged operations accept that
-ownership, and application configuration remains readable by the configured
-application UID after root hardening/restore.
+`ishank` is the explicitly trusted primary account. Trusted administration must
+install the reviewed 14-file Linux runtime source as a root-owned, non-writable
+release under `/usr/local/lib/media-server/releases/<source-digest>/`, retaining
+the repository-relative layout. The entry point resolves its Compose files,
+Python modules and Homepage templates relative to that release. Do not invoke
+root operations from a writable checkout. Runtime settings and secrets may be
+owned by that account or root. Privileged operations accept that ownership, and
+application configuration remains readable by the configured application UID
+after root hardening/restore.
 
 Docker operations use only the local `/var/run/docker.sock` through the host CLI.
 Use a trusted root administrative shell when the account has no Docker group
@@ -107,30 +115,52 @@ prioritizes fail-closed behavior over automatic availability during migration.
 ## Provision locally
 
 Requires Python 3.12 or newer, supported Docker Engine/Compose, `findmnt`, and
-`age` for backups. The root directory must already be prepared for `ishank`:
+`age` for backups. Replace `APPROVED_SOURCE_DIGEST` below with the exact
+digest-named source release installed by trusted administration, and keep
+`MSCTL` set in each administrative shell. First prepare the runtime root:
 
 ```bash
 # Trusted privileged administration only; no external drive is involved.
 install -d -o ishank -g ishank -m 0700 /srv/media-server
+MSCTL=/usr/local/lib/media-server/releases/APPROVED_SOURCE_DIGEST/scripts/linux/media-server
 ```
 
-As `ishank`, from this checkout:
+Initialize as `ishank` from the protected release, then use the same protected
+entry point from the trusted root administrative shell for Docker operations:
 
 ```bash
-./scripts/linux/media-server init
+sudo -u ishank -- "$MSCTL" init
+"$MSCTL" storage
+"$MSCTL" validate-config
+"$MSCTL" streamers
 ```
 
-Then use the trusted root administration path for operations that need Docker or
-root-owned runtime files. Run secret provisioning interactively on the host;
-never provide real values through chat, Git, arguments, or environment variables:
+`init` creates private runtime directories as `ishank` with mode 0700 and
+creates the sanitized example `stack.env` with mode 0600. The root-owned source
+release is read-only to the controller's runtime operations; the runtime tree
+remains under `/srv/media-server`.
+
+`streamers` is the isolated first-run path. It checks the effective Compose
+model and internal NVMe reserve, proves Gluetun and qBittorrent are absent or
+stopped, verifies the published UI ports are loopback-only, and starts only Plex
+and Jellyfin with Compose `--no-deps`. It checks those two containers and proves
+the downloader/VPN states are unchanged after startup. Unknown or malformed
+stopped states block it. This command does not need a WireGuard profile, VPN
+credentials, or a qBittorrent credential and does not report privacy or
+application readiness. Use it for local Plex claiming and Jellyfin onboarding
+before preparing the VPN path.
+
+Run secret provisioning interactively on the host through the same protected
+release; never provide real values through chat, Git, arguments, or environment
+variables:
 
 ```bash
-./scripts/linux/media-server setup-control-auth
-./scripts/linux/media-server import-wireguard /absolute/private/profile.conf
-./scripts/linux/media-server save-credential --initialize-qbittorrent
-./scripts/linux/media-server validate-config
-./scripts/linux/media-server storage
-./scripts/linux/media-server start
+"$MSCTL" setup-control-auth
+"$MSCTL" import-wireguard /absolute/private/profile.conf
+"$MSCTL" save-credential --initialize-qbittorrent
+"$MSCTL" validate-config
+"$MSCTL" storage
+"$MSCTL" start
 ```
 
 The imported source profile must already be protected by mode 0600. Import accepts
@@ -169,46 +199,49 @@ widget authentication and reboot acceptance remain separate live requirements.
 
 ## Prepared Intel opt-in and bounded transcoding
 
-Acceleration defaults to `off`; Plex receives no GPU. Jellyfin alone can receive
-one verified Intel i915 render node through the optional
-`compose.jellyfin-intel.yaml`. Use the native controller so identity checks run
-before the overlay is selected. A manual Compose command bypasses those checks.
+Acceleration defaults to `off` for both streamers. Each can receive one verified
+Intel i915 render node through its own optional Compose overlay. Use the native
+controller so identity checks run before overlays are selected. A manual Compose
+command bypasses those checks.
 The controller refuses NVIDIA devices, additional devices/groups, GPU runtime
-requests, changed permissions, and PCI/render identity drift.
+requests, changed permissions, and PCI/render identity drift. Plex and Jellyfin
+each have a 512 MiB `/transcode` tmpfs included in their memory limit; Plex's
+tmpfs is writable by its container service user and mode-bounded. These are
+scratch areas, not backup data.
 
 After the reviewed host Intel phase and a real host VAAPI test pass, inspect:
 
 ```bash
-./scripts/linux/media-server inspect-intel
+"$MSCTL" inspect-intel
 ```
 
 This reads metadata and changes no configuration. It does not prove hardware
-transcoding. First initialize Jellyfin with acceleration `off`: run normal
-startup and complete its local onboarding so `encoding.xml` exists. That first
-startup can leave Jellyfin available for onboarding while the application gate
-fails; qBittorrent is stopped and no readiness declaration is made. Do not
-interpret an available wizard as a passing startup gate.
+transcoding. First initialize Jellyfin with acceleration `off`: run `streamers`
+and complete its local onboarding so `encoding.xml` exists. This first-run path
+starts only Plex and Jellyfin after proving Gluetun and qBittorrent are stopped
+or absent. It does not run the privacy gate or declare application readiness.
+Do not interpret an available wizard as a passing startup gate.
 
 After onboarding, stop through the native controller, then protect the generated
 encoding XML through trusted local administration. Jellyfin can create this file
 with broader permissions than the controller accepts:
 
 ```bash
-./scripts/linux/media-server stop
+"$MSCTL" stop
 chmod 0600 /srv/media-server/config/jellyfin/encoding.xml
 ```
 
 Once initialized, locally edit the protected `/srv/media-server/stack.env` only
-after the host prerequisites pass: set `JELLYFIN_INTEL_ACCELERATION=on`, use the inspected full PCI
-address for `JELLYFIN_INTEL_PCI`, and its numeric render group for
-`JELLYFIN_RENDER_GID`. Never assume a group number from this document.
+after the host prerequisites pass: set `JELLYFIN_INTEL_ACCELERATION=on`, set
+`INTEL_PCI` to the inspected full PCI address, and set `INTEL_RENDER_GID` to its
+numeric render group. Never assume a group number from this document.
 
 Then, through trusted administration:
 
 ```bash
-./scripts/linux/media-server jellyfin-configure
-./scripts/linux/media-server start
-./scripts/linux/media-server jellyfin-intel-test
+"$MSCTL" jellyfin-configure
+"$MSCTL" streamers
+"$MSCTL" jellyfin-intel-test
 ```
 
 `jellyfin-configure` stops Jellyfin, retains a private prior XML copy and writes
@@ -217,11 +250,13 @@ hardware decode/encode is selected, with HDR, low-power encoders and HEVC/AV1
 encoding disabled. Normal startup still runs all privacy and application gates.
 An existing encoding configuration that differs from policy blocks startup.
 
-Every Linux Jellyfin instance has a 512 MiB `/transcode` tmpfs with private
-UID/GID ownership and noexec/nosuid/nodev. Its pages consume the existing
-1,536 MiB Jellyfin memory limit; this is not an additional memory allowance.
+The synthetic test generates its two-second H264 fixture inside the bounded
+Jellyfin `/transcode` tmpfs, requires hardware decode and encode, validates the
+output, and removes its two files and private directory on success or failure.
+Its pages consume Jellyfin's existing 1,536 MiB memory limit; Plex's equivalent
+scratch tmpfs consumes its existing 1,024 MiB limit.
 Two encoding threads, throttling and segment deletion bound initial demand.
-Large or concurrent streams can exhaust the cache or memory limit; measure a
+Large or concurrent streams can exhaust a cache or memory limit; measure a
 controlled client session before accepting these initial limits.
 
 The Intel test verifies container device metadata, configured-UID access, iHD
@@ -233,22 +268,48 @@ Record Intel utilization/CPU load, confirm no NVIDIA media activity, test direct
 play and complete reboot acceptance. Other codecs, HDR and concurrent sessions
 remain unaccepted. The command explicitly reports those missing checks.
 
-To disable acceleration, stop Jellyfin through trusted administration, set mode
-`off` and clear `JELLYFIN_RENDER_GID`, run `jellyfin-configure`, then normal
-startup. Shutdown remains available even if the GPU disappears. To restore the
-prior encoding XML, stop Jellyfin and restore the retained private copy locally;
-normal startup will still reject policy drift until settings are reconciled.
+## Plex playback and optional Intel acceleration
+
+Claim Plex through the local loopback Web App with the owner's normal account and
+complete the movie/TV library setup before configuring Seerr-Plex. Use the
+owner's normal private Plex client for acceptance. First record whether playback
+uses Direct Play, Direct Stream, or conversion; then force one bounded quality
+conversion and inspect Plex Activity details. Plex Pass is required for hardware
+acceleration. In `Settings > Server > Transcoder`, enable “Use hardware
+acceleration when available” only after confirming the entitlement and Intel
+host validation. During converted playback, Plex reports `(hw)` next to the video
+format when hardware acceleration is active. A Direct Play session does not
+exercise transcoding.
+
+Plex's grant remains off by default, including when Jellyfin acceleration is
+enabled. After confirming Plex Pass and the Intel host acceptance, set
+`PLEX_INTEL_ACCELERATION=on` and the same inspected `INTEL_PCI` and
+`INTEL_RENDER_GID` values in the private stack file. Run `streamers` to recreate
+only Plex and Jellyfin with their selected overlays, then complete the controlled
+Plex client session. The controller verifies Plex's one render-node mapping,
+render-group access and bounded transcode tmpfs. It does not claim Plex
+hardware acceleration from device access alone; only a real Plex session showing
+`(hw)` accepts that path. If Plex Pass or the normal client is not available,
+leave the grant off and record Plex transcoding as unverified.
+
+To disable an Intel grant, set that service's mode to `off`; preserve
+`INTEL_RENDER_GID` while either service remains enabled, and clear it only after
+both grants are off. Stop the service, run `jellyfin-configure` when changing
+Jellyfin's encoding policy, then use `streamers` to recreate only Plex and
+Jellyfin. Shutdown remains available if the GPU disappears. To restore the prior
+encoding XML, stop Jellyfin and restore the retained private copy locally; the
+controller will reject policy drift until settings are reconciled.
 
 ## Operations
 
 ```bash
-./scripts/linux/media-server readiness      # fresh live privacy + app checks
-./scripts/linux/media-server privacy        # fresh authoritative outage test
-./scripts/linux/media-server harden         # preference enforcement, no ready claim
-./scripts/linux/media-server storage-guard  # stop incomplete work on low storage
-./scripts/linux/media-server stop           # preserves all configuration/volumes
-./scripts/linux/media-server logs gluetun
-./scripts/linux/media-server save-monitoring-secret radarr-api-key
+"$MSCTL" readiness      # fresh live privacy + app checks
+"$MSCTL" privacy        # fresh authoritative outage test
+"$MSCTL" harden         # preference enforcement, no ready claim
+"$MSCTL" storage-guard  # stop incomplete work on low storage
+"$MSCTL" stop           # preserves all configuration/volumes
+"$MSCTL" logs gluetun
+"$MSCTL" save-monitoring-secret radarr-api-key
 ```
 
 Logs are local diagnostic output and can contain temporary passwords. Do not
@@ -284,10 +345,10 @@ in separately protected recovery storage outside the archive; use its public
 recipient for backup:
 
 ```bash
-./scripts/linux/media-server stop
-./scripts/linux/media-server backup --recipient age1YOUR_PUBLIC_RECIPIENT
-./scripts/linux/media-server restore-check /absolute/backup.tar.age --identity /absolute/private/identity
-./scripts/linux/media-server restore /absolute/backup.tar.age --identity /absolute/private/identity
+"$MSCTL" stop
+"$MSCTL" backup --recipient age1YOUR_PUBLIC_RECIPIENT
+"$MSCTL" restore-check /absolute/backup.tar.age --identity /absolute/private/identity
+"$MSCTL" restore /absolute/backup.tar.age --identity /absolute/private/identity
 ```
 
 The example recipient is a placeholder. Restore verifies checksum and age

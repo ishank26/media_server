@@ -48,7 +48,8 @@ class ComposeTests(unittest.TestCase):
         model = copy.deepcopy(self.model)
         for service in model['services'].values():
             for mount in service['volumes']:
-                mount['bind'].pop('create_host_path', None)
+                if mount.get('type') == 'bind':
+                    mount['bind'].pop('create_host_path', None)
         validate_compose(model)
         # A valid rendered model cannot hide an unsafe/implicit overlay source.
         overlay = copy.deepcopy(policy.linux_mount_overlay())
@@ -143,6 +144,130 @@ class ComposeTests(unittest.TestCase):
             with self.subTest(regression=number), self.assertRaises(GateError):
                 stack.vpn_contract()
 
+    def test_streamer_startup_has_no_dependencies_and_bounded_plex_tmpfs(self):
+        plex = self.model['services']['plex']
+        tmpfs = [mount for mount in plex['volumes'] if mount.get('target') == '/transcode']
+        self.assertEqual(tmpfs, [{'type': 'tmpfs', 'target': '/transcode',
+                                  'tmpfs': {'size': '536870912', 'mode': 1023}}])
+        self.assertFalse(plex.get('depends_on'))
+        self.assertFalse(self.model['services']['jellyfin'].get('depends_on'))
+        edits = (
+            lambda m: next(v for v in m['services']['plex']['volumes']
+                           if v.get('target') == '/transcode')['tmpfs'].update(size='1073741824'),
+            lambda m: next(v for v in m['services']['plex']['volumes']
+                           if v.get('target') == '/transcode')['tmpfs'].update(mode=511),
+            lambda m: m['services']['plex'].update(depends_on={'gluetun': {}}),
+            lambda m: m['services']['jellyfin'].update(depends_on={'qbittorrent': {}}),
+        )
+        for number, edit in enumerate(edits):
+            altered = copy.deepcopy(self.model)
+            edit(altered)
+            with self.subTest(regression=number), self.assertRaises(GateError):
+                validate_compose(altered)
+
+    def test_jellyfin_transcode_tmpfs_rejects_root_owner_even_when_rendered_consistently(self):
+        for field in ('PUID', 'PGID'):
+            altered = copy.deepcopy(self.model)
+            environment = altered['services']['jellyfin']['environment']
+            environment[field] = '0'
+            cache = (f"/transcode:rw,noexec,nosuid,nodev,size=536870912,mode=0700,"
+                     f"uid={environment['PUID']},gid={environment['PGID']}")
+            altered['services']['jellyfin']['tmpfs'] = [cache]
+            with self.subTest(field=field), self.assertRaises(GateError):
+                validate_compose(altered)
+
+
+class StreamerStartupTests(unittest.TestCase):
+    def stack(self, states):
+        model = {'services': {'plex': {}, 'jellyfin': {}}}
+        return SimpleNamespace(
+            root=Path('/srv/media-server'), env={'MINIMUM_FREE_GIB': '200'},
+            intel_services=set(), model=model, config=Mock(return_value=model),
+            compose=Mock(return_value=SimpleNamespace(returncode=0)),
+            inspect=Mock(side_effect=lambda name, required=True: states.get(name)),
+            wait=Mock(side_effect=lambda test, timeout=120: self.assertTrue(test())),
+            containment=Mock())
+
+    def run_start(self, stack):
+        with redirect_stdout(io.StringIO()), patch.object(native, 'validate_storage'), \
+             patch.object(native.intel_gpu, 'encoding_check'):
+            native.start_streamers(stack)
+
+    def test_absent_and_stopped_states_are_distinguished_and_unknown_rejected(self):
+        stack = self.stack({'gluetun': None, 'qbittorrent': {'State': {'Running': False}}})
+        self.assertEqual(native.service_stop_states(stack, ('gluetun', 'qbittorrent')),
+                         {'gluetun': 'absent', 'qbittorrent': 'stopped'})
+        for state in ({}, {'Running': None}, {'Running': 0}, {'Running': True}):
+            with self.subTest(state=state), self.assertRaises(GateError):
+                native.service_stop_states(self.stack({'qbittorrent': {'State': state}}), ('qbittorrent',))
+
+    def test_only_plex_and_jellyfin_start_and_download_state_is_rechecked(self):
+        states = {'gluetun': None, 'qbittorrent': {'State': {'Running': False}},
+                  'plex': {'State': {'Running': True}}, 'jellyfin': {'State': {'Running': True}}}
+        stack = self.stack(states)
+        self.run_start(stack)
+        up = next(c for c in stack.compose.call_args_list if c.args[0] == 'up')
+        self.assertEqual(up.args, ('up', '--detach', '--no-deps', 'plex', 'jellyfin'))
+        self.assertEqual(up.kwargs, {'timeout': 300})
+        stack.containment.assert_called_once_with(('plex', 'jellyfin'))
+
+    def test_running_or_unknown_downloader_blocks_before_any_start(self):
+        states = {'gluetun': {'State': {'Running': True}}, 'qbittorrent': None,
+                  'plex': {'State': {'Running': True}}, 'jellyfin': {'State': {'Running': True}}}
+        stack = self.stack(states)
+        with patch.object(native, 'validate_storage'), patch.object(native.intel_gpu, 'encoding_check'), \
+             self.assertRaises(GateError):
+            native.start_streamers(stack)
+        stack.compose.assert_not_called()
+        stack.inspect.side_effect = lambda name, required=True: {'State': {}} if name == 'gluetun' else states.get(name)
+        with patch.object(native, 'validate_storage'), patch.object(native.intel_gpu, 'encoding_check'), \
+             self.assertRaises(GateError):
+            native.start_streamers(stack)
+        stack.compose.assert_not_called()
+
+    def test_downloader_state_drift_triggers_streamer_cleanup_only(self):
+        states = {'gluetun': None, 'plex': {'State': {'Running': True}},
+                  'jellyfin': {'State': {'Running': True}}}
+        stack = self.stack(states)
+        calls = {'qbittorrent': 0}
+        def inspect(name, required=True):
+            if name == 'qbittorrent':
+                calls['qbittorrent'] += 1
+                return {'State': {'Running': calls['qbittorrent'] >= 2}}
+            return states.get(name)
+        stack.inspect.side_effect = inspect
+        with patch.object(native, 'validate_storage'), patch.object(native.intel_gpu, 'encoding_check'), \
+             self.assertRaises(GateError):
+            native.start_streamers(stack)
+        stop = next(c for c in stack.compose.call_args_list if c.args[0] == 'stop')
+        self.assertEqual(stop.args[3:], ('plex', 'jellyfin'))
+        self.assertNotIn('qbittorrent', stop.args)
+
+    def test_streamer_timeout_stops_only_streamers_and_rechecks_downloader_state(self):
+        states = {'gluetun': None, 'qbittorrent': {'State': {'Running': False}},
+                  'plex': {'State': {'Running': False}}, 'jellyfin': {'State': {'Running': False}}}
+        stack = self.stack(states)
+        def compose(*args, **kwargs):
+            if args[0] == 'up':
+                states['plex']['State']['Running'] = True
+                states['jellyfin']['State']['Running'] = True
+            elif args[0] == 'stop':
+                states['plex']['State']['Running'] = False
+                states['jellyfin']['State']['Running'] = False
+            return SimpleNamespace(returncode=0)
+        stack.compose.side_effect = compose
+        stack.wait.side_effect = GateError('simulated streamer readiness timeout')
+        with patch.object(native, 'validate_storage'), patch.object(native.intel_gpu, 'encoding_check'), \
+             self.assertRaises(GateError):
+            native.start_streamers(stack)
+        self.assertEqual([call.args[0] for call in stack.compose.call_args_list], ['up', 'stop'])
+        stop = stack.compose.call_args_list[1]
+        self.assertEqual(stop.args[3:], ('plex', 'jellyfin'))
+        self.assertEqual(states['gluetun'], None)
+        self.assertIs(states['qbittorrent']['State']['Running'], False)
+        self.assertIs(states['plex']['State']['Running'], False)
+        self.assertIs(states['jellyfin']['State']['Running'], False)
+
 
 class LocalTests(unittest.TestCase):
     def setUp(self):
@@ -195,7 +320,8 @@ class LocalTests(unittest.TestCase):
         model = effective_compose()
         for service in model['services'].values():
             for mount in service.get('volumes', []):
-                mount['source'] = mount['source'].replace('/srv/media-server', str(self.root))
+                if mount.get('type') == 'bind':
+                    mount['source'] = mount['source'].replace('/srv/media-server', str(self.root))
         with patch.object(native, 'RUNTIME_ROOT', self.root), patch.object(native, 'DEFAULT_ENV', path), \
              patch.object(native.os, 'geteuid', return_value=0):
             stack = native.Stack(path)

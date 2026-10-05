@@ -6,7 +6,9 @@ Native Debian migration is available through the additive Linux overlay and
 `scripts/linux/media-server`; see [the Debian runbook](docs/linux-debian.md) and
 [actual validation evidence](docs/linux-validation.md). Linux runtime lives under
 `/srv/media-server`, with private host bindings, encrypted stopped-stack backups,
-and a fail-closed live privacy gate. Live Debian deployment/acceptance is pending.
+and a fail-closed live privacy gate. `streamers` starts only Plex/Jellyfin before
+VPN credentials exist; downloader services remain stopped. Live Debian
+deployment/acceptance is pending.
 The Windows instructions below remain available.
 
 > Use this stack only for media you own, public-domain/Creative Commons media, personal media, or content you otherwise have rights to access and store.

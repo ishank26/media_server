@@ -45,6 +45,8 @@ REPO = Path(__file__).resolve().parents[2]
 DEFAULT_ENV = RUNTIME_ROOT / 'stack.env'
 DOCKER = ['docker', '--host', 'unix:///var/run/docker.sock']
 PRIMARY_ACCOUNT = 'ishank'
+STREAMER_SERVICES = ('plex', 'jellyfin')
+DOWNLOAD_SERVICES = ('gluetun', 'qbittorrent')
 
 
 def primary_identity():
@@ -242,12 +244,17 @@ class Stack:
         self.root = RUNTIME_ROOT
         self.model = None
         self.intel = None
+        self.intel_services = set()
 
     def hardware(self):
         self.intel = None
-        if self.env['JELLYFIN_INTEL_ACCELERATION'] == 'on':
-            intel_gpu.validate_overlay(REPO / 'compose.jellyfin-intel.yaml')
-            self.intel = intel_gpu.inspect_device(self.env['JELLYFIN_INTEL_PCI'], self.env['JELLYFIN_RENDER_GID'])
+        self.intel_services = {name for name, key in (
+            ('jellyfin', 'JELLYFIN_INTEL_ACCELERATION'), ('plex', 'PLEX_INTEL_ACCELERATION'))
+            if self.env[key] == 'on'}
+        if self.intel_services:
+            self.intel = intel_gpu.inspect_device(self.env['INTEL_PCI'], self.env['INTEL_RENDER_GID'])
+            for name in self.intel_services:
+                intel_gpu.validate_overlay(REPO / f'compose.{name}-intel.yaml', name)
         return self.intel
 
     def compose(self, *args, **kwargs):
@@ -255,7 +262,9 @@ class Stack:
         # Shutdown/inspection must remain possible after GPU disappearance/drift.
         # These operations identify existing containers by project/service labels.
         if args[0] not in {'stop', 'ps', 'logs'} and self.hardware() is not None:
-            files += ['-f', str(REPO / 'compose.jellyfin-intel.yaml')]
+            for name in ('jellyfin', 'plex'):
+                if name in self.intel_services:
+                    files += ['-f', str(REPO / f'compose.{name}-intel.yaml')]
         return command(DOCKER + ['compose', '--project-name', PROJECT,
                                  '--env-file', str(self.env_file),
                                  *files, *args], **kwargs)
@@ -263,7 +272,7 @@ class Stack:
     def config(self):
         self.hardware()
         self.model = decode_json(self.compose('config', '--format', 'json').stdout)
-        validate_compose(self.model, self.root, self.intel)
+        validate_compose(self.model, self.root, self.intel, self.intel_services)
         return self.model
 
     def inspect(self, name, required=True):
@@ -287,7 +296,8 @@ class Stack:
         require(container['State'].get('Running') is True, f'{name}: not running')
         identity = []
         if user is not None:
-            require(str(user) == self.env['MEDIA_SERVER_UID'], 'Only the configured application UID can run acceptance')
+            require(str(user) == self.env['MEDIA_SERVER_UID'] or name == 'plex' and user == 'plex',
+                    'Only the configured media service identity can run acceptance')
             identity = ['--user', str(user)]
         return command(DOCKER + ['exec', '-i', *identity, container['Id'], *args], data=data,
                        checked=checked, timeout=30)
@@ -360,15 +370,18 @@ class Stack:
         require(result.returncode == 0 and (not item or not item['State'].get('Running')),
                 'CRITICAL: qBittorrent shutdown could not be proven; stop it through trusted administration')
 
-    def containment(self):
+    def containment(self, selected=None):
         self.hardware()
         model = self.model or self.config()
-        for name in NETWORKS:
+        names = tuple(NETWORKS) if selected is None else tuple(selected)
+        require(names and set(names) <= set(NETWORKS), 'Unknown containment service selection')
+        for name in names:
             item = self.inspect(name)
             require(item['State'].get('Running') is True, f'{name}: container unavailable')
             hc = item['HostConfig']
             self.resource_contract(name, hc)
-            intel_gpu.live_devices(name, hc, self.intel, self.env['MEDIA_SERVER_UID'], self.env['MEDIA_SERVER_GID'])
+            intel_gpu.live_devices(name, hc, self.intel, self.env['MEDIA_SERVER_UID'],
+                                    self.env['MEDIA_SERVER_GID'], self.intel_services)
             require(hc.get('RestartPolicy', {}).get('Name') == 'no'
                     and not hc.get('Privileged') and not hc.get('PidMode')
                     and hc.get('IpcMode') in ('private', '') and not hc.get('VolumesFrom'),
@@ -378,10 +391,10 @@ class Stack:
             require(item['Config']['Image'] == model['services'][name]['image'],
                     f'{name}: live image reference drift')
             mounts = item.get('Mounts', [])
-            if name == 'jellyfin':
+            if name in {'jellyfin', 'plex'}:
                 temporary = [m for m in mounts if m.get('Type') == 'tmpfs']
-                require(not temporary or len(temporary) == 1 and temporary[0].get('Destination') == '/transcode'
-                        and temporary[0].get('RW') is True, 'Unexpected Jellyfin temporary mount')
+                require(len(temporary) == 1 and temporary[0].get('Destination') == '/transcode'
+                        and temporary[0].get('RW') is True, f'{name}: bounded transcode tmpfs missing')
                 mounts = [m for m in mounts if m.get('Type') != 'tmpfs']
             require(len(mounts) == len(MOUNTS[name]), f'{name}: live mount count changed')
             for mount in mounts:
@@ -404,13 +417,17 @@ class Stack:
                         f'{name}: live port exposure changed')
             else:
                 require(not bindings, f'{name}: unexpected host port')
-        stats = self.execute('jellyfin', 'stat', '-f', '-c', '%T:%b:%S', '/transcode').stdout.strip()
-        intel_gpu.cache_statistics(stats)
-        if self.intel is not None:
-            metadata = self.execute('jellyfin', 'stat', '-Lc', '%t:%T:%g:%u:%a', intel_gpu.CONTAINER_NODE).stdout.strip()
-            require(metadata == f"{self.intel['major']:x}:{self.intel['minor']:x}:{self.intel['gid']}:0:660".encode(),
-                    'Container render device identity/ownership drift')
-            intel_gpu.capabilities(self)
+            if name in {'jellyfin', 'plex'}:
+                stats = self.execute(name, 'stat', '-f', '-c', '%T:%b:%S', '/transcode').stdout.strip()
+                intel_gpu.cache_statistics(stats, name)
+            if name in self.intel_services:
+                metadata = self.execute(name, 'stat', '-Lc', '%t:%T:%g:%u:%a', intel_gpu.CONTAINER_NODE).stdout.strip()
+                require(metadata == f"{self.intel['major']:x}:{self.intel['minor']:x}:{self.intel['gid']}:0:660".encode(),
+                        f'{name}: container render device identity/ownership drift')
+                if name == 'jellyfin':
+                    intel_gpu.capabilities(self)
+                elif name == 'plex':
+                    intel_gpu.plex_capabilities(self)
 
 
 def validate_storage(root, minimum_gib, require_free=True):
@@ -763,7 +780,9 @@ class Privacy:
                 require(self.stack.execute('gluetun', 'cat', '/proc/sys/net/ipv6/conf/' + name + '/disable_ipv6').stdout.strip() == b'1',
                         'IPv6 sysctl not disabled')
             self.check('IPV6_DISABLED', not self.tcp(ipv6=True))
-            validate_compose(self.stack.model or self.stack.config(), self.stack.root, getattr(self.stack, 'intel', None))
+            validate_compose(self.stack.model or self.stack.config(), self.stack.root,
+                             getattr(self.stack, 'intel', None),
+                             getattr(self.stack, 'intel_services', ()))
             self.check('ENCRYPTED_DNS_POLICY', True)
             self.check('NO_LAN_EGRESS_EXCEPTION', True)
             status, body = Api('https://api.ipify.org').request('', structured=False)
@@ -812,8 +831,67 @@ def privacy_gate(stack, qbit):
 
 
 def app_policy(stack):
-    intel_gpu.encoding_check(stack.root, stack.intel is not None, protected)
+    intel_gpu.encoding_check(stack.root, 'jellyfin' in stack.intel_services, protected)
     return applications(stack, Api, protected)
+
+
+def service_stop_states(stack, services):
+    states = {}
+    for name in services:
+        item = stack.inspect(name, required=False)
+        if item is None:
+            states[name] = 'absent'
+            continue
+        state = item.get('State')
+        require(isinstance(state, dict) and type(state.get('Running')) is bool
+                and state['Running'] is False,
+                f'{name}: existing container is not proven stopped')
+        states[name] = 'stopped'
+    return states
+
+
+def streamers_running(stack):
+    for name in STREAMER_SERVICES:
+        item = stack.inspect(name, required=False)
+        if item is None or not isinstance(item.get('State'), dict) or item['State'].get('Running') is not True:
+            return False
+    return True
+
+
+def start_streamers(stack):
+    model = stack.config()
+    validate_storage(stack.root, int(stack.env['MINIMUM_FREE_GIB']))
+    intel_gpu.encoding_check(stack.root, 'jellyfin' in stack.intel_services,
+                             protected, allow_empty=True)
+    for name in STREAMER_SERVICES:
+        service = model['services'][name]
+        require(not service.get('depends_on') and not service.get('network_mode'),
+                f'{name}: streamer must not depend on the downloader/VPN namespace')
+    before = service_stop_states(stack, DOWNLOAD_SERVICES)
+    try:
+        stack.compose('up', '--detach', '--no-deps', *STREAMER_SERVICES, timeout=300)
+        stack.wait(lambda: streamers_running(stack), timeout=180)
+        stack.containment(STREAMER_SERVICES)
+        after = service_stop_states(stack, DOWNLOAD_SERVICES)
+        require(after == before, 'Downloader/VPN state changed during streamer-only startup')
+    except BaseException:
+        stop_result = stack.compose('stop', '--timeout', '30', *STREAMER_SERVICES, checked=False)
+        try:
+            streamer_states = service_stop_states(stack, STREAMER_SERVICES)
+            after = service_stop_states(stack, DOWNLOAD_SERVICES)
+            require(stop_result.returncode == 0 and after == before,
+                    'Streamer startup failed; safe cleanup or downloader/VPN stop state could not be proven')
+            require(all(value in {'absent', 'stopped'} for value in streamer_states.values()),
+                    'Streamer startup failed; service stop state could not be proven')
+        except BaseException:
+            raise GateError('Streamer startup failed; inspect local service state before continuing') from None
+        raise
+    evidence = {'plex': 'running', 'jellyfin': 'running',
+                'gluetun': after['gluetun'], 'qbittorrent': after['qbittorrent'],
+                'vpn_privacy_gate': 'not_run', 'application_claim_or_client_playback': 'not_verified',
+                'hardware_transcoding': 'not_verified'}
+    print(json.dumps(evidence))
+    print('Plex and Jellyfin started in isolation; no VPN, qBittorrent, or readiness claim was made.')
 
 
 def start(stack):
@@ -822,7 +900,8 @@ def start(stack):
         validate_storage(stack.root, int(stack.env['MINIMUM_FREE_GIB']))
         validate_secrets(stack.root)
         sab_offline_preflight(stack.root, int(stack.env['MINIMUM_FREE_GIB']), protected)
-        intel_gpu.encoding_check(stack.root, stack.intel is not None, protected, allow_empty=True)
+        intel_gpu.encoding_check(stack.root, 'jellyfin' in stack.intel_services,
+                                protected, allow_empty=True)
         protected(stack.root / 'config/qbittorrent/qBittorrent/qBittorrent.conf')
         stack.stop_qbit()
         offline_harden(stack.root)
@@ -1007,7 +1086,7 @@ def cli(argv=None):
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='operation', required=True)
-    for name in ('init', 'validate-config', 'storage', 'setup-control-auth', 'start', 'stop',
+    for name in ('init', 'validate-config', 'storage', 'setup-control-auth', 'streamers', 'start', 'stop',
                  'harden', 'privacy', 'readiness', 'storage-guard', 'jellyfin-configure', 'jellyfin-intel-test'):
         sub.add_parser(name)
     inventory = sub.add_parser('inspect-intel')
@@ -1060,6 +1139,8 @@ def cli(argv=None):
             require(not dest.exists(), 'WireGuard profile exists; preserve it and review rotation explicitly')
             atomic_write(dest, raw)
             print('Dedicated IPv4 WireGuard profile imported privately; no services started.')
+        elif args.operation == 'streamers':
+            start_streamers(stack)
         elif args.operation == 'start':
             start(stack)
         elif args.operation == 'stop':

@@ -87,13 +87,17 @@ class DeviceAdmission(unittest.TestCase):
                 with self.assertRaises(GateError): self.inspect(f)
 
     def test_options_default_off_and_explicit_verified_gid_required(self):
-        values = {'JELLYFIN_INTEL_ACCELERATION': 'off', 'JELLYFIN_INTEL_PCI': '0000:00:02.0',
-                  'JELLYFIN_RENDER_GID': ''}
+        values = {'JELLYFIN_INTEL_ACCELERATION': 'off', 'PLEX_INTEL_ACCELERATION': 'off',
+                  'INTEL_PCI': '0000:00:02.0', 'INTEL_RENDER_GID': ''}
         intel.validate_options(values)
-        intel.validate_options({**values, 'JELLYFIN_INTEL_ACCELERATION': 'on', 'JELLYFIN_RENDER_GID': '992'})
-        for changed in ({'JELLYFIN_RENDER_GID': '992'}, {'JELLYFIN_INTEL_ACCELERATION': 'on'},
-                        {'JELLYFIN_INTEL_ACCELERATION': 'auto'}, {'JELLYFIN_INTEL_PCI': '../../nvidia'},
-                        {'JELLYFIN_INTEL_ACCELERATION': 'on', 'JELLYFIN_RENDER_GID': str(2**31)}):
+        intel.validate_options({**values, 'JELLYFIN_INTEL_ACCELERATION': 'on', 'INTEL_RENDER_GID': '992'})
+        intel.validate_options({**values, 'PLEX_INTEL_ACCELERATION': 'on', 'INTEL_RENDER_GID': '992'})
+        intel.validate_options({**values, 'JELLYFIN_INTEL_ACCELERATION': 'on',
+                                'PLEX_INTEL_ACCELERATION': 'on', 'INTEL_RENDER_GID': '992'})
+        for changed in ({'INTEL_RENDER_GID': '992'}, {'JELLYFIN_INTEL_ACCELERATION': 'on'},
+                        {'PLEX_INTEL_ACCELERATION': 'on'}, {'PLEX_INTEL_ACCELERATION': 'auto'},
+                        {'INTEL_PCI': '../../nvidia'},
+                        {'PLEX_INTEL_ACCELERATION': 'on', 'INTEL_RENDER_GID': str(2**31)}):
             with self.subTest(changed=changed), self.assertRaises(GateError):
                 intel.validate_options({**values, **changed})
 
@@ -105,43 +109,84 @@ class AuthorityAndCache(unittest.TestCase):
         binary = os.environ.get('MEDIA_SERVER_COMPOSE_BINARY')
         command = [binary] if binary else ['docker', 'compose']
         environment = {'PATH': os.environ.get('PATH', ''), 'JELLYFIN_INTEL_ACCELERATION': 'on',
-                       'JELLYFIN_RENDER_GID': '992'}
+                       'INTEL_RENDER_GID': '992'}
         args = ['--env-file', str(ROOT / '.env.linux.example')]
         for name in ('docker-compose.yml', 'compose.linux.yaml', 'compose.jellyfin-intel.yaml'):
             args += ['-f', str(ROOT / name)]
         result = subprocess.run([*command, *args, 'config', '--format', 'json'], env=environment,
                                 capture_output=True, timeout=30, check=True)
         model = json.loads(result.stdout)
-        validate_compose(model, intel=self.descriptor)
+        validate_compose(model, intel=self.descriptor, intel_services={'jellyfin'})
         with self.assertRaises(GateError): validate_compose(model)
         for field, value in (('devices', [{'source': '/dev/nvidia0', 'target': '/dev/nvidia0', 'permissions': 'rw'}]),
                              ('group_add', ['0']), ('gpus', 'all'), ('runtime', 'nvidia'),
                              ('device_cgroup_rules', ['c 226:* rwm'])):
             bad = copy.deepcopy(model); bad['services']['jellyfin'][field] = value
             with self.subTest(field=field), self.assertRaises(GateError):
-                validate_compose(bad, intel=self.descriptor)
+                validate_compose(bad, intel=self.descriptor, intel_services={'jellyfin'})
+
+    def test_plex_grant_is_separate_and_default_off(self):
+        self.assertEqual(intel.validate_options({
+            'JELLYFIN_INTEL_ACCELERATION': 'off', 'PLEX_INTEL_ACCELERATION': 'off',
+            'INTEL_PCI': '0000:00:02.0', 'INTEL_RENDER_GID': ''}), None)
+        binary = os.environ.get('MEDIA_SERVER_COMPOSE_BINARY')
+        command = [binary] if binary else ['docker', 'compose']
+        environment = {'PATH': os.environ.get('PATH', ''), 'PLEX_INTEL_ACCELERATION': 'on',
+                       'INTEL_RENDER_GID': '992'}
+        args = ['--env-file', str(ROOT / '.env.linux.example')]
+        for name in ('docker-compose.yml', 'compose.linux.yaml', 'compose.plex-intel.yaml'):
+            args += ['-f', str(ROOT / name)]
+        result = subprocess.run([*command, *args, 'config', '--format', 'json'], env=environment,
+                                capture_output=True, timeout=30, check=True)
+        model = json.loads(result.stdout)
+        validate_compose(model, intel=self.descriptor, intel_services={'plex'})
+        with self.assertRaises(GateError):
+            validate_compose(model, intel=self.descriptor, intel_services={'jellyfin'})
+        with self.assertRaises(GateError):
+            validate_compose(model)
 
     def test_overlay_extra_devices_or_groups_refused(self):
-        intel.validate_overlay(ROOT / 'compose.jellyfin-intel.yaml')
-        source = json.loads('\n'.join(l for l in (ROOT / 'compose.jellyfin-intel.yaml').read_text().splitlines()
-                                     if not l.startswith('#')))
         with tempfile.TemporaryDirectory() as directory:
-            for field, value in (('devices', []), ('group_add', ['0']), ('privileged', True)):
-                altered = copy.deepcopy(source); altered['services']['jellyfin'][field] = value
-                path = Path(directory) / 'overlay.json'; path.write_text(json.dumps(altered))
-                with self.subTest(field=field), self.assertRaises(GateError): intel.validate_overlay(path)
+            for service in ('jellyfin', 'plex'):
+                source_path = ROOT / f'compose.{service}-intel.yaml'
+                intel.validate_overlay(source_path, service)
+                source = json.loads('\n'.join(l for l in source_path.read_text().splitlines()
+                                               if not l.startswith('#')))
+                for field, value in (('devices', []), ('group_add', ['0']), ('privileged', True)):
+                    altered = copy.deepcopy(source); altered['services'][service][field] = value
+                    path = Path(directory) / f'{service}-overlay.json'; path.write_text(json.dumps(altered))
+                    with self.subTest(service=service, field=field), self.assertRaises(GateError):
+                        intel.validate_overlay(path, service)
 
     def test_live_device_runtime_group_and_cache_drift_refused(self):
         host = {'Devices': [{'PathOnHost': self.descriptor['source'], 'PathInContainer': intel.CONTAINER_NODE,
                              'CgroupPermissions': 'rw'}], 'GroupAdd': ['992'],
                 'Tmpfs': {'/transcode': transcode_tmpfs('1000', '1000')}, 'Runtime': 'runc'}
-        intel.live_devices('jellyfin', host, self.descriptor, '1000', '1000')
+        intel.live_devices('jellyfin', host, self.descriptor, '1000', '1000', {'jellyfin'})
         for field, value in (('DeviceRequests', [{'Driver': 'nvidia'}]), ('DeviceCgroupRules', ['c 226:* rwm']),
                              ('Runtime', 'nvidia'), ('Devices', []), ('GroupAdd', ['0']),
                              ('Tmpfs', {'/transcode': 'size=1g'})):
             with self.subTest(field=field), self.assertRaises(GateError):
-                intel.live_devices('jellyfin', {**host, field: value}, self.descriptor, '1000', '1000')
-        with self.assertRaises(GateError): intel.live_devices('jellyfin', host, None, '1000', '1000')
+                intel.live_devices('jellyfin', {**host, field: value}, self.descriptor, '1000', '1000', {'jellyfin'})
+        with self.assertRaises(GateError):
+            intel.live_devices('jellyfin', host, None, '1000', '1000', {'jellyfin'})
+
+    def test_plex_device_and_bounded_tmpfs_contract_are_exact(self):
+        host = {'Devices': [{'PathOnHost': self.descriptor['source'], 'PathInContainer': intel.CONTAINER_NODE,
+                             'CgroupPermissions': 'rw'}], 'GroupAdd': ['992'], 'Runtime': 'runc',
+                'Mounts': [{'Type': 'tmpfs', 'Target': '/transcode',
+                            'TmpfsOptions': {'SizeBytes': 536870912, 'Mode': 1023}}]}
+        intel.live_devices('plex', host, self.descriptor, '1000', '1000', {'plex'})
+        for altered in (
+            {**host, 'GroupAdd': ['0']},
+            {**host, 'Devices': []},
+            {**host, 'DeviceRequests': [{'Driver': 'nvidia'}]},
+            {**host, 'Mounts': [{'Type': 'tmpfs', 'Target': '/transcode',
+                                 'TmpfsOptions': {'SizeBytes': 1073741824, 'Mode': 1023}}]},
+            {**host, 'Tmpfs': {'/transcode': 'size=1g'}},
+        ):
+            with self.subTest(altered=altered), self.assertRaises(GateError):
+                intel.live_devices('plex', altered, self.descriptor, '1000', '1000', {'plex'})
 
     def test_cache_type_size_and_unknown_stats_rejected(self):
         intel.cache_statistics(b'tmpfs:131072:4096')
@@ -170,7 +215,8 @@ class FixtureEvidence(unittest.TestCase):
             with self.subTest(payload=payload[:40]), self.assertRaises(GateError): intel.validate_vainfo(payload)
 
     def test_failed_encode_cleans_only_its_bounded_synthetic_files(self):
-        stack = SimpleNamespace(intel={'gid': 992}, env={'MEDIA_SERVER_UID': '1000'}, root=Path('/unused'),
+        stack = SimpleNamespace(intel={'gid': 992}, intel_services={'jellyfin'},
+                                env={'MEDIA_SERVER_UID': '1000'}, root=Path('/unused'),
                                 config=Mock(), containment=Mock())
         calls = []
         def execute(name, *args, **kwargs):
@@ -218,6 +264,7 @@ class EncodingConfiguration(unittest.TestCase):
             self.assertEqual(args, ('stop', '--timeout', '20', 'jellyfin'))
             state['Running'] = False
         return SimpleNamespace(root=self.root, intel={'gid': 992} if enabled else None,
+                               intel_services={'jellyfin'} if enabled else set(),
                                config=Mock(), compose=Mock(side_effect=stop),
                                inspect=Mock(return_value={'State': state}))
 

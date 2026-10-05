@@ -222,18 +222,18 @@
       },
       "volumes": [
         {
-          "type": "bind",
-          "source": "${MEDIA_SERVER_ROOT}/config/plex",
-          "target": "/config",
+          "type": "tmpfs",
+          "target": "/transcode",
           "read_only": false,
-          "bind": {
-            "create_host_path": false
+          "tmpfs": {
+            "size": 536870912,
+            "mode": 1023
           }
         },
         {
           "type": "bind",
-          "source": "${MEDIA_SERVER_ROOT}/cache/plex-transcode",
-          "target": "/transcode",
+          "source": "${MEDIA_SERVER_ROOT}/config/plex",
+          "target": "/config",
           "read_only": false,
           "bind": {
             "create_host_path": false

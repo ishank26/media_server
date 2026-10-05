@@ -1,6 +1,27 @@
-# Linux migration evidence — 2026-10-04
+# Linux migration evidence — 2026-10-05
 
-## Independently reviewed Intel continuation
+## Prepared streamer and Plex continuation
+
+The current working tree adds an isolated Plex/Jellyfin first-run command,
+default-off per-service Intel grants, Plex's bounded transcode tmpfs, and exact
+stopped-state/cleanup checks that keep Gluetun and qBittorrent unchanged. The
+latest offline suite passes **65 tests on each official Compose version**
+(2.38.2 and 5.6.0), including negative checks for root-owned Jellyfin cache,
+grant/overlay drift, unknown downloader state and streamer-start timeout cleanup.
+The current Plex/startup diff is still under independent review. No Plex daemon
+GPU grant, Plex Pass entitlement, claimed-client playback, containerized
+transcode, or app-stack startup is accepted by these offline checks.
+
+The trusted owner separately passed a bounded host Intel test in a transient
+systemd unit running as `ishank` with the verified Intel render group, no added
+capabilities, `NoNewPrivileges`, 512 MiB memory, 64 PIDs and a 2-CPU limit. The
+test rechecked the selected PCI alias, i915 driver and vendor identity, then
+decoded a synthetic two-second, 48-frame H264 fixture through VAAPI, scaled and
+encoded it to 160x90, verified the result with ffprobe, and removed its private
+two-file working directory. This proves the host VAAPI path only; no Plex or
+Jellyfin daemon/client path was accepted by that test.
+
+The prior Intel Jellyfin continuation was independently reviewed:
 
 The working tree additionally contains default-off Intel Jellyfin opt-in,
 strict device/group/cache validation, offline encoding policy and a synthetic
@@ -9,7 +30,7 @@ source. The earlier hosted evidence below applies to the prior PR baseline.
 [Hosted CI for Intel commit `e2dad31`](https://github.com/ishank26/media_server/actions/runs/37255187240)
 passed the complete security-static workflow after publication.
 
-The local suite now passes **56 tests with each official Compose version**
+The earlier local suite passed **56 tests with each official Compose version**
 (2.38.2 and 5.6.0), including the real encrypted synthetic restore. Eleven new
 tests exercise Intel PCI/vendor/driver/render identity, root ownership and GID,
 off/on settings, exact optional overlay authority, live device/runtime/group

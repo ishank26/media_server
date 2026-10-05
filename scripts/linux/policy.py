@@ -36,7 +36,6 @@ MOUNTS = {
                 '/data/media/movies': ('data/media/movies', True),
                 '/data/media/tv': ('data/media/tv', True)},
     'plex': {'/config': ('config/plex', False),
-             '/transcode': ('cache/plex-transcode', False),
              '/data/media/movies': ('data/media/movies', True),
              '/data/media/tv': ('data/media/tv', True)},
     'radarr': {'/config': ('config/radarr', False),
@@ -154,13 +153,23 @@ def validate_mount_overlay(overlay):
             'Linux overlay mount inventory changed')
     for name, expected in MOUNTS.items():
         mounts = overlay['services'][name].get('volumes', [])
-        require(isinstance(mounts, list) and len(mounts) == len(expected),
+        extra = 1 if name == 'plex' else 0
+        require(isinstance(mounts, list) and len(mounts) == len(expected) + extra,
                 f'{name}: Linux overlay mount count changed')
         seen = set()
         for mount in mounts:
-            require(isinstance(mount, dict) and set(mount) == {'type', 'source', 'target', 'read_only', 'bind'},
-                    f'{name}: Linux overlay requires explicit long bind syntax')
+            require(isinstance(mount, dict), f'{name}: malformed Linux overlay mount')
             target = mount['target']
+            if name == 'plex' and target == '/transcode':
+                require(set(mount) == {'type', 'target', 'read_only', 'tmpfs'}
+                        and mount['type'] == 'tmpfs' and mount['read_only'] is False
+                        and mount['tmpfs'] == {'size': 536870912, 'mode': 1023},
+                        'Plex transcode cache must be a 512 MiB tmpfs')
+                require(target not in seen, f'{name}: duplicate mount target')
+                seen.add(target)
+                continue
+            require(set(mount) == {'type', 'source', 'target', 'read_only', 'bind'},
+                    f'{name}: Linux overlay requires explicit long bind syntax')
             require(target in expected and target not in seen, f'{name}: Linux overlay mount target changed')
             seen.add(target)
             src, ro = expected[target]
@@ -171,19 +180,24 @@ def validate_mount_overlay(overlay):
                     f'{name}: Linux overlay mount safety changed')
 
 
-def transcode_tmpfs(uid, gid):
-    require(re.fullmatch(r'[1-9][0-9]*', str(uid)) and re.fullmatch(r'[1-9][0-9]*', str(gid)),
-            'Jellyfin cache ownership unknown')
-    return f'rw,noexec,nosuid,nodev,size=536870912,mode=0700,uid={uid},gid={gid}'
+def transcode_tmpfs(uid, gid, mode='0700'):
+    uid, gid = str(uid), str(gid)
+    require(re.fullmatch(r'[1-9][0-9]{0,9}', uid) and int(uid) < 2 ** 31
+            and re.fullmatch(r'[1-9][0-9]{0,9}', gid) and int(gid) < 2 ** 31
+            and mode == '0700', 'Jellyfin transcode cache must have a non-root service owner')
+    return f'rw,noexec,nosuid,nodev,size=536870912,mode={mode},uid={uid},gid={gid}'
 
 
-def validate_compose(model, root=RUNTIME_ROOT, intel=None):
+def validate_compose(model, root=RUNTIME_ROOT, intel=None, intel_services=()):
     """Validate Docker's effective JSON, never a grep over unrendered YAML."""
     validate_mount_overlay(linux_mount_overlay())
     require(set(model.get('services', {})) == set(NETWORKS), 'Service inventory changed')
     require(set(model.get('networks', {})) == set().union(*NETWORKS.values()),
             'Network inventory changed')
     services = model['services']
+    intel_services = set(intel_services)
+    require(intel_services <= {'jellyfin', 'plex'} and (intel is not None) == bool(intel_services),
+            'Intel service grants do not match a verified device identity')
     for name, service in services.items():
         require(service.get('restart') == 'no', f'{name}: automatic restart bypasses gate')
         require(not service.get('privileged') and not service.get('pid')
@@ -199,17 +213,20 @@ def validate_compose(model, root=RUNTIME_ROOT, intel=None):
         if name == 'gluetun':
             require(len(devices) == 1 and devices[0].get('source') == '/dev/net/tun'
                     and devices[0].get('target') == '/dev/net/tun', 'Gluetun TUN device changed')
-        elif name == 'jellyfin' and intel is not None:
+        elif name in intel_services:
             require(devices == [{'source': intel['source'], 'target': '/dev/dri/renderD128', 'permissions': 'rw'}]
-                    and service.get('group_add') == [str(intel['gid'])], 'Jellyfin Intel device/group boundary changed')
+                    and service.get('group_add') == [str(intel['gid'])],
+                    f'{name}: Intel device/group boundary changed')
         else:
             require(not devices, f'{name}: device access needs a separate reviewed overlay')
-        require(not service.get('group_add') or name == 'jellyfin' and intel is not None,
+        require(not service.get('group_add') or name in intel_services,
                 f'{name}: unexpected supplementary group')
         if name == 'jellyfin':
             env = service.get('environment', {})
             expected_tmpfs = '/transcode:' + transcode_tmpfs(env.get('PUID'), env.get('PGID'))
             require(service.get('tmpfs') == [expected_tmpfs], 'Jellyfin bounded transcode cache changed')
+        elif name == 'plex':
+            require(not service.get('tmpfs'), 'Plex transcode cache must use its explicit tmpfs mount')
         else:
             require(not service.get('tmpfs'), f'{name}: unexpected tmpfs')
         if name == 'qbittorrent':
@@ -222,11 +239,24 @@ def validate_compose(model, root=RUNTIME_ROOT, intel=None):
             require(not service.get('network_mode')
                     and set(service.get('networks', {})) == NETWORKS[name],
                     f'{name}: network segmentation changed')
+        if name in {'plex', 'jellyfin'}:
+            require(not service.get('depends_on'),
+                    f'{name}: streamer startup must not pull in other services')
         for net in model['networks'].values():
             require(not net.get('external') and net.get('driver', 'bridge') == 'bridge'
                     and not net.get('driver_opts') and not net.get('ipam'),
                     'Unreviewed network implementation')
         mounts = service.get('volumes', [])
+        require(isinstance(mounts, list), f'{name}: mount model invalid')
+        transcode_mounts = [m for m in mounts if m.get('target') == '/transcode']
+        if name == 'plex':
+            require(len(transcode_mounts) == 1 and transcode_mounts[0] == {
+                    'type': 'tmpfs', 'target': '/transcode',
+                    'tmpfs': {'size': str(536870912), 'mode': 1023}},
+                    'Plex bounded transcode cache changed')
+        else:
+            require(not transcode_mounts, f'{name}: unexpected transcode volume')
+        mounts = [m for m in mounts if m.get('target') != '/transcode']
         require(len(mounts) == len(MOUNTS[name]), f'{name}: mount count changed')
         for mount in mounts:
             target = mount.get('target')
