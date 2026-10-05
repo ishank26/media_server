@@ -392,10 +392,7 @@ class Stack:
                     f'{name}: live image reference drift')
             mounts = item.get('Mounts', [])
             if name in {'jellyfin', 'plex'}:
-                temporary = [m for m in mounts if m.get('Type') == 'tmpfs']
-                require(len(temporary) == 1 and temporary[0].get('Destination') == '/transcode'
-                        and temporary[0].get('RW') is True, f'{name}: bounded transcode tmpfs missing')
-                mounts = [m for m in mounts if m.get('Type') != 'tmpfs']
+                mounts = intel_gpu.live_transcode_mounts(name, mounts)
             require(len(mounts) == len(MOUNTS[name]), f'{name}: live mount count changed')
             for mount in mounts:
                 target = mount['Destination']

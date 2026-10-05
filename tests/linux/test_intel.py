@@ -171,12 +171,62 @@ class AuthorityAndCache(unittest.TestCase):
         with self.assertRaises(GateError):
             intel.live_devices('jellyfin', host, None, '1000', '1000', {'jellyfin'})
 
+    def test_docker29_short_jellyfin_tmpfs_uses_hostconfig_view(self):
+        # Docker 29 reports Compose's short-form tmpfs in HostConfig.Tmpfs,
+        # while the top-level Mounts array contains only the three bind mounts.
+        host = {'Devices': [{'PathOnHost': self.descriptor['source'], 'PathInContainer': intel.CONTAINER_NODE,
+                             'CgroupPermissions': 'rw'}], 'GroupAdd': ['992'],
+                'Tmpfs': {'/transcode': transcode_tmpfs('1000', '1000')}, 'Runtime': 'runc'}
+        intel.live_devices('jellyfin', host, self.descriptor, '1000', '1000', {'jellyfin'})
+        actual_mounts = [{'Type': 'bind', 'Destination': '/config', 'RW': True},
+                         {'Type': 'bind', 'Destination': '/data/media/movies', 'RW': False},
+                         {'Type': 'bind', 'Destination': '/data/media/tv', 'RW': False}]
+        self.assertEqual(intel.live_transcode_mounts('jellyfin', actual_mounts), actual_mounts)
+
+        # A Docker build that does expose the tmpfs in Mounts is accepted only
+        # as a writable tmpfs at the one fixed target.
+        visible = [*actual_mounts, {'Type': 'tmpfs', 'Destination': '/transcode', 'RW': True}]
+        self.assertEqual(intel.live_transcode_mounts('jellyfin', visible), actual_mounts)
+        for malformed_host in (
+            {**host, 'Tmpfs': None},
+            {**host, 'Tmpfs': {'/transcode': 'rw,size=1073741824,mode=0700,uid=1000,gid=1000'}},
+            {**host, 'Tmpfs': {'/transcode': 'rw,size=536870912,mode=0700,uid=0,gid=1000'}},
+        ):
+            with self.subTest(host=malformed_host), self.assertRaises(GateError):
+                intel.live_devices('jellyfin', malformed_host, self.descriptor, '1000', '1000', {'jellyfin'})
+        for malformed_mounts in (
+            [*actual_mounts, {'Type': 'bind', 'Destination': '/transcode', 'RW': True}],
+            [*actual_mounts, {'Type': 'volume', 'Destination': '/transcode', 'RW': True}],
+            [*actual_mounts, {'Type': 'tmpfs', 'Destination': '/transcode', 'RW': False}],
+            [*actual_mounts, {'Type': 'tmpfs', 'Destination': '/transcode', 'RW': True},
+             {'Type': 'tmpfs', 'Destination': '/transcode', 'RW': True}],
+            [*actual_mounts, {'Type': 'tmpfs', 'Destination': '/unexpected', 'RW': True}],
+            [*actual_mounts, None],
+        ):
+            with self.subTest(mounts=malformed_mounts), self.assertRaises(GateError):
+                intel.live_transcode_mounts('jellyfin', malformed_mounts)
+
     def test_plex_device_and_bounded_tmpfs_contract_are_exact(self):
         host = {'Devices': [{'PathOnHost': self.descriptor['source'], 'PathInContainer': intel.CONTAINER_NODE,
                              'CgroupPermissions': 'rw'}], 'GroupAdd': ['992'], 'Runtime': 'runc',
                 'Mounts': [{'Type': 'tmpfs', 'Target': '/transcode',
                             'TmpfsOptions': {'SizeBytes': 536870912, 'Mode': 1023}}]}
         intel.live_devices('plex', host, self.descriptor, '1000', '1000', {'plex'})
+        plex_mounts = [{'Type': 'bind', 'Destination': '/config', 'RW': True},
+                       {'Type': 'tmpfs', 'Destination': '/transcode', 'RW': True},
+                       {'Type': 'bind', 'Destination': '/data/media/movies', 'RW': False},
+                       {'Type': 'bind', 'Destination': '/data/media/tv', 'RW': False}]
+        without_tmpfs = intel.live_transcode_mounts('plex', plex_mounts)
+        self.assertEqual({mount['Destination'] for mount in without_tmpfs},
+                         {'/config', '/data/media/movies', '/data/media/tv'})
+        for malformed_mounts in (
+            plex_mounts[:2],
+            [*plex_mounts, {'Type': 'tmpfs', 'Destination': '/transcode', 'RW': True}],
+            [*plex_mounts[:2], {'Type': 'bind', 'Destination': '/transcode', 'RW': True}, *plex_mounts[3:]],
+            [*plex_mounts[:2], {'Type': 'tmpfs', 'Destination': '/transcode', 'RW': False}, *plex_mounts[3:]],
+        ):
+            with self.subTest(mounts=malformed_mounts), self.assertRaises(GateError):
+                intel.live_transcode_mounts('plex', malformed_mounts)
         for altered in (
             {**host, 'GroupAdd': ['0']},
             {**host, 'Devices': []},

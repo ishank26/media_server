@@ -7,7 +7,7 @@ import re
 import stat
 import xml.etree.ElementTree as ET
 
-from policy import GateError, require, transcode_tmpfs
+from policy import GateError, MOUNTS, require, transcode_tmpfs
 
 DRI = Path('/dev/dri')
 DRM = Path('/sys/class/drm')
@@ -100,6 +100,36 @@ def live_devices(name, host, intel, uid, gid, intel_services=()):
                 and transcode[0].get('TmpfsOptions') == {'SizeBytes': 536870912, 'Mode': 1023}
                 and transcode[0].get('ReadOnly', False) is False,
                 'Plex live transcode tmpfs size/mode drift')
+
+
+def live_transcode_mounts(name, mounts):
+    """Validate the top-level Docker inspect view of a bounded transcode tmpfs.
+
+    Docker 29 reports Compose's short-form Jellyfin ``tmpfs`` only in
+    ``HostConfig.Tmpfs``. Plex's long-form Compose mount also appears in the
+    top-level ``Mounts`` array. ``live_devices`` validates the authoritative
+    HostConfig size/owner/mode for Jellyfin and HostConfig.Mounts options for
+    Plex; this helper validates the corresponding top-level view without
+    requiring Docker to duplicate short-form tmpfs mounts there.
+    """
+    require(name in {'jellyfin', 'plex'} and isinstance(mounts, list)
+            and all(isinstance(mount, dict) for mount in mounts),
+            'Unknown live transcode mount inventory')
+    transcode = [mount for mount in mounts if mount.get('Destination') == '/transcode']
+    if name == 'plex' or transcode:
+        require(len(transcode) == 1 and transcode[0].get('Type') == 'tmpfs'
+                and transcode[0].get('RW') is True,
+                f'{name}: live transcode tmpfs mount drift')
+    binds = [mount for mount in mounts if mount not in transcode]
+    expected = MOUNTS[name]
+    require(len(binds) == len(expected)
+            and {mount.get('Destination') for mount in binds} == set(expected),
+            f'{name}: live bind mount inventory drift')
+    for mount in binds:
+        target = mount['Destination']
+        require(mount.get('Type') == 'bind' and mount.get('RW') is (not expected[target][1]),
+                f'{name}: live bind mount type/access drift')
+    return binds
 
 
 def encoding_policy(enabled):
