@@ -171,7 +171,13 @@ def validate_mount_overlay(overlay):
                     f'{name}: Linux overlay mount safety changed')
 
 
-def validate_compose(model, root=RUNTIME_ROOT):
+def transcode_tmpfs(uid, gid):
+    require(re.fullmatch(r'[1-9][0-9]*', str(uid)) and re.fullmatch(r'[1-9][0-9]*', str(gid)),
+            'Jellyfin cache ownership unknown')
+    return f'rw,noexec,nosuid,nodev,size=536870912,mode=0700,uid={uid},gid={gid}'
+
+
+def validate_compose(model, root=RUNTIME_ROOT, intel=None):
     """Validate Docker's effective JSON, never a grep over unrendered YAML."""
     validate_mount_overlay(linux_mount_overlay())
     require(set(model.get('services', {})) == set(NETWORKS), 'Service inventory changed')
@@ -183,7 +189,9 @@ def validate_compose(model, root=RUNTIME_ROOT):
         require(not service.get('privileged') and not service.get('pid')
                 and not service.get('ipc') and not service.get('extra_hosts')
                 and not service.get('volumes_from') and not service.get('configs')
-                and not service.get('secrets') and not service.get('build'),
+                and not service.get('secrets') and not service.get('build')
+                and not service.get('gpus') and not service.get('device_cgroup_rules')
+                and not service.get('deploy') and service.get('runtime') in (None, 'runc'),
                 f'{name}: unreviewed authority')
         require(set(service.get('cap_add', [])) == ({'NET_ADMIN'} if name == 'gluetun' else set()),
                 f'{name}: unexpected capabilities')
@@ -191,8 +199,19 @@ def validate_compose(model, root=RUNTIME_ROOT):
         if name == 'gluetun':
             require(len(devices) == 1 and devices[0].get('source') == '/dev/net/tun'
                     and devices[0].get('target') == '/dev/net/tun', 'Gluetun TUN device changed')
+        elif name == 'jellyfin' and intel is not None:
+            require(devices == [{'source': intel['source'], 'target': '/dev/dri/renderD128', 'permissions': 'rw'}]
+                    and service.get('group_add') == [str(intel['gid'])], 'Jellyfin Intel device/group boundary changed')
         else:
             require(not devices, f'{name}: device access needs a separate reviewed overlay')
+        require(not service.get('group_add') or name == 'jellyfin' and intel is not None,
+                f'{name}: unexpected supplementary group')
+        if name == 'jellyfin':
+            env = service.get('environment', {})
+            expected_tmpfs = '/transcode:' + transcode_tmpfs(env.get('PUID'), env.get('PGID'))
+            require(service.get('tmpfs') == [expected_tmpfs], 'Jellyfin bounded transcode cache changed')
+        else:
+            require(not service.get('tmpfs'), f'{name}: unexpected tmpfs')
         if name == 'qbittorrent':
             require(service.get('network_mode') == 'service:gluetun'
                     and not service.get('networks') and not service.get('ports'),

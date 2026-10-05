@@ -1,5 +1,30 @@
 # Linux migration evidence — 2026-10-04
 
+## Independently reviewed Intel continuation
+
+The working tree additionally contains default-off Intel Jellyfin opt-in,
+strict device/group/cache validation, offline encoding policy and a synthetic
+container test. These changes have passed independent review of the prepared
+source. The earlier hosted evidence below applies to the prior PR baseline;
+the continuation's hosted result must be recorded separately after publication.
+
+The local suite now passes **56 tests with each official Compose version**
+(2.38.2 and 5.6.0), including the real encrypted synthetic restore. Eleven new
+tests exercise Intel PCI/vendor/driver/render identity, root ownership and GID,
+off/on settings, exact optional overlay authority, live device/runtime/group
+drift, tmpfs bounds, iHD capability parsing, output metadata and failure cleanup.
+Eleven additional XML/workflow tests cover duplicate/DTD/entity/size/protection
+rejection, encoding/cache/codec drift, OFF bootstrap, exact private prior-copy
+preservation, stopped-state proof and configuration/write/readback failures.
+The retained prior copy uses the same protected bounded bytes that were parsed,
+with a regression test rejecting a second unbounded source read.
+Read-only `inspect-intel` found the host's Intel render alias and GID; it changed
+no settings and did not open the device or prove VAAPI. No Docker container,
+hardware transcode, Jellyfin forced-client/direct-play session or reboot test
+has run. Hosted CI has not tested these additions.
+
+## Published baseline
+
 The executor read every tracked file at baseline commit `7717f62` before adding
 the Linux path. The original Compose file and every PowerShell script are
 unchanged. This evidence records implementation tests; it does not promote a

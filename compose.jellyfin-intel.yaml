@@ -1,0 +1,15 @@
+# Optional native-controller-only Intel overlay. Default OFF in stack.env.
+{
+  "services": {
+    "jellyfin": {
+      "devices": [
+        {
+          "source": "/dev/dri/by-path/pci-${JELLYFIN_INTEL_PCI}-render",
+          "target": "/dev/dri/renderD128",
+          "permissions": "rw"
+        }
+      ],
+      "group_add": ["${JELLYFIN_RENDER_GID}"]
+    }
+  }
+}

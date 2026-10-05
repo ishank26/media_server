@@ -162,6 +162,7 @@
       "cpus": 1
     },
     "jellyfin": {
+      "tmpfs": ["/transcode:rw,noexec,nosuid,nodev,size=536870912,mode=0700,uid=${MEDIA_SERVER_UID},gid=${MEDIA_SERVER_GID}"],
       "restart": "no",
       "mem_limit": "1536m",
       "pids_limit": 512,

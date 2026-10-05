@@ -18,7 +18,28 @@ encrypted restore test have passed; live VPN, applications, Intel transcoding,
 private remote clients and reboot acceptance have not been tested on Debian.
 See [linux-validation.md](linux-validation.md).
 
+The Intel and bounded-cache additions have passed independent review of the
+prepared source. Activation still requires host validation and the live tests
+below; source review does not accept a deployed release.
+
 ## Runtime and authority
+
+The owner primarily streams with Plex. Keep Plex and Seerr-Plex as the primary
+playback/request path; Jellyfin is the initial controlled Intel test service.
+The optional Jellyfin overlay grants no GPU to Plex. A passing Jellyfin synthetic
+test cannot be used as Plex acceleration evidence.
+
+Plex acceptance should use the owner's normal client: claim the server locally,
+check authenticated private connectivity and library roots, then play one small
+personal-media item and observe Direct Play/Direct Stream versus conversion.
+Force a separate bounded transcode for resource measurements. Plex hardware
+acceleration needs its own reviewed Intel grant/configuration and a live Plex
+session; it is not enabled by this overlay. Plex's current [hardware streaming
+requirements](https://support.plex.tv/articles/115002178853-using-hardware-accelerated-streaming/)
+include Plex Pass. Its [remote playback account requirements](https://support.plex.tv/articles/requirements-for-remote-playback-of-personal-media/)
+can also apply; test the actual private-client classification rather than
+assuming a tunnel changes it. Account entitlement and client details have not
+been inspected.
 
 All state lives outside Git:
 
@@ -145,6 +166,78 @@ No privacy bypass is provided. Forwarding is blocked because the Linux periodic
 port reconciler is not ported; keep `VPN_PORT_FORWARDING=off`. Tailscale routes,
 Plex central discovery/direct playback, book workflow, transcoding, monitoring
 widget authentication and reboot acceptance remain separate live requirements.
+
+## Prepared Intel opt-in and bounded transcoding
+
+Acceleration defaults to `off`; Plex receives no GPU. Jellyfin alone can receive
+one verified Intel i915 render node through the optional
+`compose.jellyfin-intel.yaml`. Use the native controller so identity checks run
+before the overlay is selected. A manual Compose command bypasses those checks.
+The controller refuses NVIDIA devices, additional devices/groups, GPU runtime
+requests, changed permissions, and PCI/render identity drift.
+
+After the reviewed host Intel phase and a real host VAAPI test pass, inspect:
+
+```bash
+./scripts/linux/media-server inspect-intel
+```
+
+This reads metadata and changes no configuration. It does not prove hardware
+transcoding. First initialize Jellyfin with acceleration `off`: run normal
+startup and complete its local onboarding so `encoding.xml` exists. That first
+startup can leave Jellyfin available for onboarding while the application gate
+fails; qBittorrent is stopped and no readiness declaration is made. Do not
+interpret an available wizard as a passing startup gate.
+
+After onboarding, stop through the native controller, then protect the generated
+encoding XML through trusted local administration. Jellyfin can create this file
+with broader permissions than the controller accepts:
+
+```bash
+./scripts/linux/media-server stop
+chmod 0600 /srv/media-server/config/jellyfin/encoding.xml
+```
+
+Once initialized, locally edit the protected `/srv/media-server/stack.env` only
+after the host prerequisites pass: set `JELLYFIN_INTEL_ACCELERATION=on`, use the inspected full PCI
+address for `JELLYFIN_INTEL_PCI`, and its numeric render group for
+`JELLYFIN_RENDER_GID`. Never assume a group number from this document.
+
+Then, through trusted administration:
+
+```bash
+./scripts/linux/media-server jellyfin-configure
+./scripts/linux/media-server start
+./scripts/linux/media-server jellyfin-intel-test
+```
+
+`jellyfin-configure` stops Jellyfin, retains a private prior XML copy and writes
+the selected offline policy; it leaves the service stopped. Initially only H264
+hardware decode/encode is selected, with HDR, low-power encoders and HEVC/AV1
+encoding disabled. Normal startup still runs all privacy and application gates.
+An existing encoding configuration that differs from policy blocks startup.
+
+Every Linux Jellyfin instance has a 512 MiB `/transcode` tmpfs with private
+UID/GID ownership and noexec/nosuid/nodev. Its pages consume the existing
+1,536 MiB Jellyfin memory limit; this is not an additional memory allowance.
+Two encoding threads, throttling and segment deletion bound initial demand.
+Large or concurrent streams can exhaust the cache or memory limit; measure a
+controlled client session before accepting these initial limits.
+
+The Intel test verifies container device metadata, configured-UID access, iHD
+H264 capabilities, and a synthetic two-second hardware decode/scale/encode plus
+output decode. It removes only its two synthetic files and nonce directory.
+Successful execution proves that command path, while the actual Jellyfin daemon
+UID/groups and forced client transcode still need separate live verification.
+Record Intel utilization/CPU load, confirm no NVIDIA media activity, test direct
+play and complete reboot acceptance. Other codecs, HDR and concurrent sessions
+remain unaccepted. The command explicitly reports those missing checks.
+
+To disable acceleration, stop Jellyfin through trusted administration, set mode
+`off` and clear `JELLYFIN_RENDER_GID`, run `jellyfin-configure`, then normal
+startup. Shutdown remains available even if the GPU disappears. To restore the
+prior encoding XML, stop Jellyfin and restore the retained private copy locally;
+normal startup will still reject policy drift until settings are reconciled.
 
 ## Operations
 

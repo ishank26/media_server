@@ -39,6 +39,7 @@ from policy import (GateError, GUARD_TAG, MOUNTS, NETWORKS, PORTS, PRIVACY_CHECK
                     PROJECT, QBIT_POLICY, RUNTIME_ROOT, MEMORY_MIB, CPU_MAX, policy_drift, require,
                     storage_transition, validate_compose, validate_dns_environment)
 from apps import applications, sab_offline_preflight
+import intel as intel_gpu
 
 REPO = Path(__file__).resolve().parents[2]
 DEFAULT_ENV = RUNTIME_ROOT / 'stack.env'
@@ -147,6 +148,7 @@ def load_env(path):
     uid, gid = primary_identity()
     require(int(values['MEDIA_SERVER_UID']) == uid and int(values['MEDIA_SERVER_GID']) == gid,
             'Service UID/GID must match the trusted ishank primary account')
+    intel_gpu.validate_options(values)
     require(re.fullmatch(r'[A-Za-z0-9_+/-]+', values['TZ']) is not None, 'Invalid timezone')
     return values
 
@@ -239,16 +241,29 @@ class Stack:
         self.env = load_env(self.env_file)
         self.root = RUNTIME_ROOT
         self.model = None
+        self.intel = None
+
+    def hardware(self):
+        self.intel = None
+        if self.env['JELLYFIN_INTEL_ACCELERATION'] == 'on':
+            intel_gpu.validate_overlay(REPO / 'compose.jellyfin-intel.yaml')
+            self.intel = intel_gpu.inspect_device(self.env['JELLYFIN_INTEL_PCI'], self.env['JELLYFIN_RENDER_GID'])
+        return self.intel
 
     def compose(self, *args, **kwargs):
+        files = ['-f', str(REPO / 'docker-compose.yml'), '-f', str(REPO / 'compose.linux.yaml')]
+        # Shutdown/inspection must remain possible after GPU disappearance/drift.
+        # These operations identify existing containers by project/service labels.
+        if args[0] not in {'stop', 'ps', 'logs'} and self.hardware() is not None:
+            files += ['-f', str(REPO / 'compose.jellyfin-intel.yaml')]
         return command(DOCKER + ['compose', '--project-name', PROJECT,
                                  '--env-file', str(self.env_file),
-                                 '-f', str(REPO / 'docker-compose.yml'),
-                                 '-f', str(REPO / 'compose.linux.yaml'), *args], **kwargs)
+                                 *files, *args], **kwargs)
 
     def config(self):
+        self.hardware()
         self.model = decode_json(self.compose('config', '--format', 'json').stdout)
-        validate_compose(self.model, self.root)
+        validate_compose(self.model, self.root, self.intel)
         return self.model
 
     def inspect(self, name, required=True):
@@ -267,10 +282,14 @@ class Stack:
                 'Unexpected container ownership')
         return item
 
-    def execute(self, name, *args, data=None, checked=True):
+    def execute(self, name, *args, data=None, checked=True, user=None):
         container = self.inspect(name)
         require(container['State'].get('Running') is True, f'{name}: not running')
-        return command(DOCKER + ['exec', '-i', container['Id'], *args], data=data,
+        identity = []
+        if user is not None:
+            require(str(user) == self.env['MEDIA_SERVER_UID'], 'Only the configured application UID can run acceptance')
+            identity = ['--user', str(user)]
+        return command(DOCKER + ['exec', '-i', *identity, container['Id'], *args], data=data,
                        checked=checked, timeout=30)
 
     def wait(self, test, timeout=120):
@@ -342,12 +361,14 @@ class Stack:
                 'CRITICAL: qBittorrent shutdown could not be proven; stop it through trusted administration')
 
     def containment(self):
+        self.hardware()
         model = self.model or self.config()
         for name in NETWORKS:
             item = self.inspect(name)
             require(item['State'].get('Running') is True, f'{name}: container unavailable')
             hc = item['HostConfig']
             self.resource_contract(name, hc)
+            intel_gpu.live_devices(name, hc, self.intel, self.env['MEDIA_SERVER_UID'], self.env['MEDIA_SERVER_GID'])
             require(hc.get('RestartPolicy', {}).get('Name') == 'no'
                     and not hc.get('Privileged') and not hc.get('PidMode')
                     and hc.get('IpcMode') in ('private', '') and not hc.get('VolumesFrom'),
@@ -357,6 +378,11 @@ class Stack:
             require(item['Config']['Image'] == model['services'][name]['image'],
                     f'{name}: live image reference drift')
             mounts = item.get('Mounts', [])
+            if name == 'jellyfin':
+                temporary = [m for m in mounts if m.get('Type') == 'tmpfs']
+                require(not temporary or len(temporary) == 1 and temporary[0].get('Destination') == '/transcode'
+                        and temporary[0].get('RW') is True, 'Unexpected Jellyfin temporary mount')
+                mounts = [m for m in mounts if m.get('Type') != 'tmpfs']
             require(len(mounts) == len(MOUNTS[name]), f'{name}: live mount count changed')
             for mount in mounts:
                 target = mount['Destination']
@@ -378,6 +404,13 @@ class Stack:
                         f'{name}: live port exposure changed')
             else:
                 require(not bindings, f'{name}: unexpected host port')
+        stats = self.execute('jellyfin', 'stat', '-f', '-c', '%T:%b:%S', '/transcode').stdout.strip()
+        intel_gpu.cache_statistics(stats)
+        if self.intel is not None:
+            metadata = self.execute('jellyfin', 'stat', '-Lc', '%t:%T:%g:%u:%a', intel_gpu.CONTAINER_NODE).stdout.strip()
+            require(metadata == f"{self.intel['major']:x}:{self.intel['minor']:x}:{self.intel['gid']}:0:660".encode(),
+                    'Container render device identity/ownership drift')
+            intel_gpu.capabilities(self)
 
 
 def validate_storage(root, minimum_gib, require_free=True):
@@ -730,7 +763,7 @@ class Privacy:
                 require(self.stack.execute('gluetun', 'cat', '/proc/sys/net/ipv6/conf/' + name + '/disable_ipv6').stdout.strip() == b'1',
                         'IPv6 sysctl not disabled')
             self.check('IPV6_DISABLED', not self.tcp(ipv6=True))
-            validate_compose(self.stack.model or self.stack.config(), self.stack.root)
+            validate_compose(self.stack.model or self.stack.config(), self.stack.root, getattr(self.stack, 'intel', None))
             self.check('ENCRYPTED_DNS_POLICY', True)
             self.check('NO_LAN_EGRESS_EXCEPTION', True)
             status, body = Api('https://api.ipify.org').request('', structured=False)
@@ -779,6 +812,7 @@ def privacy_gate(stack, qbit):
 
 
 def app_policy(stack):
+    intel_gpu.encoding_check(stack.root, stack.intel is not None, protected)
     return applications(stack, Api, protected)
 
 
@@ -788,6 +822,7 @@ def start(stack):
         validate_storage(stack.root, int(stack.env['MINIMUM_FREE_GIB']))
         validate_secrets(stack.root)
         sab_offline_preflight(stack.root, int(stack.env['MINIMUM_FREE_GIB']), protected)
+        intel_gpu.encoding_check(stack.root, stack.intel is not None, protected, allow_empty=True)
         protected(stack.root / 'config/qbittorrent/qBittorrent/qBittorrent.conf')
         stack.stop_qbit()
         offline_harden(stack.root)
@@ -973,8 +1008,10 @@ def cli(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='operation', required=True)
     for name in ('init', 'validate-config', 'storage', 'setup-control-auth', 'start', 'stop',
-                 'harden', 'privacy', 'readiness', 'storage-guard'):
+                 'harden', 'privacy', 'readiness', 'storage-guard', 'jellyfin-configure', 'jellyfin-intel-test'):
         sub.add_parser(name)
+    inventory = sub.add_parser('inspect-intel')
+    inventory.add_argument('--pci', default='0000:00:02.0')
     logs = sub.add_parser('logs')
     logs.add_argument('service', choices=tuple(NETWORKS))
     cred = sub.add_parser('save-credential')
@@ -991,6 +1028,10 @@ def cli(argv=None):
         restore_parser.add_argument('archive')
         restore_parser.add_argument('--identity', required=True)
     args = parser.parse_args(argv)
+    if args.operation == 'inspect-intel':
+        print(json.dumps({'host_render_identity': intel_gpu.inspect_device(args.pci),
+                          'container_transcoding': 'not_verified', 'configuration_changed': False}))
+        return 0
     if args.operation == 'init':
         init_runtime()
         return 0
@@ -1002,6 +1043,11 @@ def cli(argv=None):
         elif args.operation == 'storage':
             validate_storage(stack.root, int(stack.env['MINIMUM_FREE_GIB']))
             print('Internal NVMe storage and 200 GiB reserve verified.')
+        elif args.operation == 'jellyfin-configure':
+            intel_gpu.configure(stack, protected, atomic_write)
+            print('Jellyfin offline encoding/cache policy saved; service remains stopped, live transcoding unverified.')
+        elif args.operation == 'jellyfin-intel-test':
+            print(json.dumps(intel_gpu.acceptance(stack, protected)))
         elif args.operation == 'setup-control-auth':
             setup_auth(stack)
         elif args.operation == 'save-credential':
