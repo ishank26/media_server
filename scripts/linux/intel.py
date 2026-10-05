@@ -149,13 +149,19 @@ def cache_statistics(payload, service='jellyfin'):
 
 
 def capabilities(stack):
+    """Require the configured Jellyfin identity to open the fixed Intel VAAPI node.
+
+    Do not use ``test -r/-w`` as an authorization predicate: its access check
+    can disagree with the DRM device open performed by libva in this container.
+    The fixed ``vainfo`` DRM probe is the actual open/capability check, while
+    the separate container identity, supplementary group, and live device
+    checks continue to constrain which process can make that open.
+    """
     require(stack.intel is not None and 'jellyfin' in stack.intel_services,
             'Jellyfin Intel acceleration must be explicitly opted in')
     uid = stack.env['MEDIA_SERVER_UID']
     groups = stack.execute('jellyfin', 'id', '-G', user=uid).stdout.decode().split()
     require(str(stack.intel['gid']) in groups, 'Jellyfin service UID lacks render group access')
-    for mode in ('-r', '-w'):
-        stack.execute('jellyfin', 'test', mode, CONTAINER_NODE, user=uid)
     result = stack.execute('jellyfin', 'env', 'LIBVA_DRIVER_NAME=iHD', VAINFO,
                            '--display', 'drm', '--device', CONTAINER_NODE, user=uid)
     validate_vainfo(result.stdout)

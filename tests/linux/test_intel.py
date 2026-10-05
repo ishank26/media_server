@@ -245,6 +245,58 @@ class AuthorityAndCache(unittest.TestCase):
 
 
 class FixtureEvidence(unittest.TestCase):
+    def test_jellyfin_capability_uses_fixed_iHD_open_not_test_access_checks(self):
+        calls = []
+        output = (b'Driver version: Intel iHD driver\n'
+                  b'VAProfileH264Main : VAEntrypointVLD\n'
+                  b'VAProfileH264Main : VAEntrypointEncSlice\n')
+        def execute(name, *args, user=None):
+            calls.append((name, args, user))
+            return SimpleNamespace(stdout=b'1000 992\n' if args == ('id', '-G') else output)
+
+        stack = SimpleNamespace(intel={'gid': 992}, intel_services={'jellyfin'},
+                                env={'MEDIA_SERVER_UID': '1000'}, execute=execute)
+        intel.capabilities(stack)
+        self.assertEqual(calls, [
+            ('jellyfin', ('id', '-G'), '1000'),
+            ('jellyfin', ('env', 'LIBVA_DRIVER_NAME=iHD', intel.VAINFO,
+                          '--display', 'drm', '--device', intel.CONTAINER_NODE), '1000'),
+        ])
+
+    def test_jellyfin_capability_refuses_missing_group_or_bad_iHD_profiles(self):
+        calls = []
+        def missing_group(name, *args, user=None):
+            calls.append((name, args, user))
+            return SimpleNamespace(stdout=b'1000 100\n')
+        stack = SimpleNamespace(intel={'gid': 992}, intel_services={'jellyfin'},
+                                env={'MEDIA_SERVER_UID': '1000'}, execute=missing_group)
+        with self.assertRaises(GateError): intel.capabilities(stack)
+        self.assertEqual(calls, [('jellyfin', ('id', '-G'), '1000')])
+
+        good_groups = lambda name, *args, user=None: SimpleNamespace(stdout=b'1000 992\n')
+        for output in (b'Driver version: Intel iHD driver\nVAProfileH264Main : VAEntrypointVLD\n',
+                       b'Driver version: NVIDIA\nVAProfileH264Main : VAEntrypointVLD\n'
+                       b'VAProfileH264Main : VAEntrypointEncSlice\n'):
+            def bad_vainfo(name, *args, user=None):
+                if args == ('id', '-G'):
+                    return good_groups(name, *args, user=user)
+                self.assertEqual(args, ('env', 'LIBVA_DRIVER_NAME=iHD', intel.VAINFO,
+                                        '--display', 'drm', '--device', intel.CONTAINER_NODE))
+                self.assertEqual(user, '1000')
+                return SimpleNamespace(stdout=output)
+            stack.execute = bad_vainfo
+            with self.subTest(output=output), self.assertRaises(GateError): intel.capabilities(stack)
+
+    def test_jellyfin_capability_fails_closed_when_actual_drm_probe_errors_or_times_out(self):
+        for failure in ('open failed', 'timed out'):
+            def execute(name, *args, user=None):
+                if args == ('id', '-G'):
+                    return SimpleNamespace(stdout=b'1000 992\n')
+                raise GateError('simulated ' + failure)
+            stack = SimpleNamespace(intel={'gid': 992}, intel_services={'jellyfin'},
+                                    env={'MEDIA_SERVER_UID': '1000'}, execute=execute)
+            with self.subTest(failure=failure), self.assertRaises(GateError): intel.capabilities(stack)
+
     def test_metadata_requires_expected_codec_geometry_frames_and_duration(self):
         value = {'streams': [{'codec_name': 'h264', 'width': 160, 'height': 90, 'nb_frames': '48'}],
                  'format': {'duration': '2.0'}}
