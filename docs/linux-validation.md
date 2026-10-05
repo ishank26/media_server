@@ -1,14 +1,52 @@
 # Linux migration evidence — 2026-10-05
 
-## Prepared streamer and Plex continuation
+## Current bounded live checkpoint
 
-The current working tree adds an isolated Plex/Jellyfin first-run command,
+Reviewed source through `844561e` passed **69 tests under both actual Compose
+2.38.2 and 5.6.0**, including real age encrypted synthetic restore without skips.
+[Hosted CI](https://github.com/ishank26/media_server/actions/runs/37344109015)
+passed. Existing Windows baseline controls remain unchanged.
+
+On maxcaddy, Docker 29.8.2 / Compose 5.6.0 and internal ext4 backing stores were
+validated. Protected root-owned 14-asset source release
+`d4988b914b91f22054e95e60002a7ae1952aa061ea41bf7fbd2b42a021f1f3df`
+initialized private `/srv/media-server` with the 200 GiB reserve verified.
+Plex and Jellyfin are running under the isolated `streamers` path, restart
+disabled, exact reviewed limits/mounts/networks, 512 MiB tmpfs caches, and only
+host loopback 32400/8096. Their fixed HTTP GET probes returned 200.
+Gluetun/qBittorrent remain absent; no VPN or personal-media credentials were needed.
+This is streamer containment/reachability, not downloader privacy or client readiness.
+
+Jellyfin Intel opt-in is **on**; Plex opt-in remains **off**. The protected
+normal-container `jellyfin-intel-test` passed mandatory VAAPI hardware H264
+decode/scale/encode, output decode, 160x90 / 48 frames / 2 seconds and cleanup. Native
+host and separate bounded same-image disposable-container commands also passed.
+Independent review accepted the limited normal-container command scope.
+Plex claiming/entitlements, Jellyfin forced-client conversion, Direct Play, HDR,
+other codecs, concurrency, full application connectivity/privacy, actual
+database restore and host reboot remain unvalidated.
+
+Live startup first exposed Docker 29 short-tmpfs reporting in HostConfig rather
+than top-level Mounts; reviewed `0ed894a` corrected that exact representation.
+The Intel startup later found a false `test -r` prediction despite successful
+fixed iHD O_RDWR access in the same image/identity/device. Reviewed `844561e`
+removes only that veto, retaining exact identity/device/group and checked real
+DRM access plus mandatory synthetic no-fallback hardware proof. The prediction
+discrepancy's underlying cause remains unproven. Both failed startups stopped
+the streamers and proved downloaders absent before continuation.
+
+The following sections preserve earlier evidence and its historical limits.
+They do not override this current checkpoint.
+
+## Earlier prepared streamer and Plex continuation
+
+At the earlier preparation checkpoint, the working tree added an isolated Plex/Jellyfin first-run command,
 default-off per-service Intel grants, Plex's bounded transcode tmpfs, and exact
 stopped-state/cleanup checks that keep Gluetun and qBittorrent unchanged. The
-latest offline suite passes **65 tests on each official Compose version**
+then-current offline suite passed **65 tests on each official Compose version**
 (2.38.2 and 5.6.0), including negative checks for root-owned Jellyfin cache,
 grant/overlay drift, unknown downloader state and streamer-start timeout cleanup.
-The current Plex/startup diff is still under independent review. No Plex daemon
+That checkpoint preceded final independent review and deployment. No Plex daemon
 GPU grant, Plex Pass entitlement, claimed-client playback, containerized
 transcode, or app-stack startup is accepted by these offline checks.
 
@@ -23,7 +61,7 @@ Jellyfin daemon/client path was accepted by that test.
 
 The prior Intel Jellyfin continuation was independently reviewed:
 
-The working tree additionally contains default-off Intel Jellyfin opt-in,
+The earlier working tree additionally contained default-off Intel Jellyfin opt-in,
 strict device/group/cache validation, offline encoding policy and a synthetic
 container test. These changes have passed independent review of the prepared
 source. The earlier hosted evidence below applies to the prior PR baseline.
@@ -45,7 +83,7 @@ no settings and did not open the device or prove VAAPI. No Docker container,
 hardware transcode, Jellyfin forced-client/direct-play session or reboot test
 has run. Hosted CI validated the source/tests, not a live deployment.
 
-## Published baseline
+## Historical published baseline
 
 The executor read every tracked file at baseline commit `7717f62` before adding
 the Linux path. The original Compose file and every PowerShell script are
@@ -106,6 +144,6 @@ exact no-response timeout with no other output; NXDOMAIN, SERVFAIL, response plu
 timeout, unknown output and missing tools fail closed. These parser checks use
 deterministic fixtures; they are not live outage acceptance. Remaining limitations
 are explicit: provider forwarding is blocked; continuous guard scheduling is not
-enabled; noncritical floating image debt remains; all live application/privacy,
-hardware and reboot tests remain outstanding. Normal startup rejects failed or
+enabled; noncritical floating image debt remains; at that baseline, all live application/privacy,
+hardware and reboot tests remained outstanding. Normal startup rejects failed or
 unknown policy rather than declaring download readiness.
