@@ -5,8 +5,9 @@
 The working tree additionally contains default-off Intel Jellyfin opt-in,
 strict device/group/cache validation, offline encoding policy and a synthetic
 container test. These changes have passed independent review of the prepared
-source. The earlier hosted evidence below applies to the prior PR baseline;
-the continuation's hosted result must be recorded separately after publication.
+source. The earlier hosted evidence below applies to the prior PR baseline.
+[Hosted CI for Intel commit `e2dad31`](https://github.com/ishank26/media_server/actions/runs/37255187240)
+passed the complete security-static workflow after publication.
 
 The local suite now passes **56 tests with each official Compose version**
 (2.38.2 and 5.6.0), including the real encrypted synthetic restore. Eleven new
@@ -21,7 +22,7 @@ with a regression test rejecting a second unbounded source read.
 Read-only `inspect-intel` found the host's Intel render alias and GID; it changed
 no settings and did not open the device or prove VAAPI. No Docker container,
 hardware transcode, Jellyfin forced-client/direct-play session or reboot test
-has run. Hosted CI has not tested these additions.
+has run. Hosted CI validated the source/tests, not a live deployment.
 
 ## Published baseline
 
