@@ -999,8 +999,6 @@ def configure_arr(stack):
     excluded = tuple(name for name in NETWORKS if name not in ARR_SERVICES + STREAMER_SERVICES)
     before = service_stop_states(stack, excluded)
     streamers_before = streamer_snapshots(stack)
-    stack.containment(ARR_SERVICES)
-
     def preserved():
         try:
             stack.containment(ARR_SERVICES)
@@ -1012,6 +1010,7 @@ def configure_arr(stack):
             service_stop_states(stack, ARR_SERVICES)
             raise GateError('ARR containment/preserved-state check failed; ARR stopped, inspect locally') from None
 
+    preserved()
     try:
         for name in ARR_SERVICES:
             directory = stack.root / 'config' / name

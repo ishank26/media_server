@@ -150,7 +150,8 @@ def arr_bootstrap(stack, api_factory, protect, atomic_write):
         require(all(actual_media.get(k) == media[k] for k in
                 ('copyUsingHardlinks', 'skipFreeSpaceCheckWhenImporting', 'minimumFreeSpaceWhenImporting'))
                 and len(actual_roots) == 1 and actual_roots[0].get('path') == root
-                and len(actual) == 1 and actual[0].get('upgradeAllowed') is False,
+                and len(actual) == 1 and actual[0].get('upgradeAllowed') is False
+                and type(actual[0].get('cutoff')) is int and actual[0]['cutoff'] == profile['cutoff'],
                 f'{service}: configuration did not persist')
         resolutions = quality_resolutions(actual[0].get('items'))
         require(resolutions and all(r >= 1080 for r in resolutions), f'{service}: quality policy did not persist')
