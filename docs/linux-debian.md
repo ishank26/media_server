@@ -150,6 +150,72 @@ credentials, or a qBittorrent credential and does not report privacy or
 application readiness. Use it for local Plex claiming and Jellyfin onboarding
 before preparing the VPN path.
 
+### ARR first-run onboarding without downloaders
+
+After the reviewed source release is installed, run this command from the same
+trusted root administrative shell:
+
+```bash
+"$MSCTL" arr-onboard
+```
+
+`arr-onboard` starts only Radarr, Sonarr and Prowlarr with `--no-deps`. It checks
+the full effective Compose policy and internal NVMe reserve, requires those
+three configuration directories to be empty and their containers stopped or
+absent, then checks their live containment. Empty state is essential: restored
+jobs, indexers or downloader credentials must never run through this first-run
+path. Existing configuration is preserved and refused; do not delete it to
+force this command through. All other application containers except the two
+streamers must remain absent or stopped. Plex and Jellyfin retain their existing
+container identities and running states. A startup failure stops the three ARR
+containers and verifies cleanup.
+
+Open the loopback-only UIs locally: Radarr at `http://127.0.0.1:7878`, Sonarr at
+`http://127.0.0.1:8989`, and Prowlarr at `http://127.0.0.1:19696`. From a private
+SSH client, forward those same ports to `127.0.0.1` on the server. Complete each
+application's authentication wizard yourself and require authentication for
+all addresses. Keep usernames/passwords/API keys local. Do not disable local
+authentication. Do not add indexers, download clients, media, imports, searches
+or downloads during this first-run step.
+
+Generated ARR configuration files contain API credentials. After the three
+authentication wizards are complete, run the core configuration command:
+
+```bash
+"$MSCTL" arr-configure
+```
+
+The controller checks ancestor symlinks, private directories, expected ownership,
+regular file type and single-link files before narrowing generated `config.xml`
+files from 0644/0600 to 0600 through their opened descriptors. It refuses unsafe
+ownership/permissions and authentication
+bypass. It uses the application-generated API credentials locally without
+printing or exporting them. The configuration step checks storage and live
+containment, preserves streamer state and requires unrelated apps to stay
+stopped. It requires empty indexers, import lists, download clients, libraries
+and queues. It creates `/data/media/movies` and `/data/media/tv` roots, enables
+hardlinks, keeps import free-space checks with a 100 MiB minimum, creates
+`Maxcaddy 1080p+ (no upgrades)`, and connects Prowlarr to the two apps over their
+internal Docker endpoints. Select that profile when adding media later; creation
+does not change defaults or assign it to any library item. A mode-0600 pre-change
+journal stays under `/srv/media-server/state/`; it may contain API credentials
+and must never be published. Failed partial core writes can be retried while
+the empty-work gates still hold; authentication/containment failures do not
+declare success. Owner provider authentication,
+downloader setup and media acceptance remain separate. If owner authentication
+or a prerequisite is incomplete, finish it locally and retry `arr-configure`.
+
+This path does not require a WireGuard profile or torrent credentials. The
+owner requested the repository's complete design: Gluetun/qBittorrent with
+kill switch and `tun0` binding, SABnzbd with provider TLS, and the existing
+Bindery/book workflow. Those services stay stopped pending private credentials
+and the unchanged full-start privacy gates. It neither exercises
+download/playback acceptance nor declares the
+application stack ready. The empty-state command is intentionally one-time;
+once the apps have created configuration, it will refuse subsequent invocation.
+Restarting configured apps requires a separately reviewed continuation or the
+normal credential/privacy-gated `start` path.
+
 Run secret provisioning interactively on the host through the same protected
 release; never provide real values through chat, Git, arguments, or environment
 variables:

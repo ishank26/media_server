@@ -38,7 +38,7 @@ import xml.etree.ElementTree as ET
 from policy import (GateError, GUARD_TAG, MOUNTS, NETWORKS, PORTS, PRIVACY_CHECKS,
                     PROJECT, QBIT_POLICY, RUNTIME_ROOT, MEMORY_MIB, CPU_MAX, policy_drift, require,
                     storage_transition, validate_compose, validate_dns_environment)
-from apps import applications, sab_offline_preflight
+from apps import applications, sab_offline_preflight, arr_bootstrap
 import intel as intel_gpu
 
 REPO = Path(__file__).resolve().parents[2]
@@ -47,6 +47,7 @@ DOCKER = ['docker', '--host', 'unix:///var/run/docker.sock']
 PRIMARY_ACCOUNT = 'ishank'
 STREAMER_SERVICES = ('plex', 'jellyfin')
 DOWNLOAD_SERVICES = ('gluetun', 'qbittorrent')
+ARR_SERVICES = ('radarr', 'sonarr', 'prowlarr')
 
 
 def primary_identity():
@@ -188,10 +189,15 @@ class Api:
             urllib.request.ProxyHandler({}), NoRedirect(),
             urllib.request.HTTPCookieProcessor(self.cookies))
 
-    def request(self, path, body=None, method=None, structured=True):
+    def request(self, path, body=None, method=None, structured=True, json_body=None):
+        require(body is None or json_body is None, 'HTTP body formats are mutually exclusive')
         data = urllib.parse.urlencode(body).encode() if body is not None else None
+        headers = {**self.headers, 'Referer': self.base + '/'}
+        if json_body is not None:
+            data = json.dumps(json_body, allow_nan=False).encode()
+            headers['Content-Type'] = 'application/json'
         req = urllib.request.Request(self.base + path, data=data, method=method,
-                                     headers={**self.headers, 'Referer': self.base + '/'})
+                                     headers=headers)
         try:
             with self.opener.open(req, timeout=15) as response:
                 status, payload = response.status, response.read(8 * 1024 * 1024 + 1)
@@ -923,6 +929,116 @@ def start_streamers(stack):
     print('Plex and Jellyfin started in isolation; no VPN, qBittorrent, or readiness claim was made.')
 
 
+def streamer_snapshots(stack):
+    """Bounded identity/state comparison; never capture config or application secrets."""
+    result = {}
+    for name in STREAMER_SERVICES:
+        item = stack.inspect(name, required=False)
+        if item is None:
+            result[name] = None
+            continue
+        require(isinstance(item.get('State'), dict)
+                and type(item['State'].get('Running')) is bool
+                and isinstance(item.get('Id'), str)
+                and re.fullmatch(r'[a-f0-9]{64}', item['Id']) is not None,
+                f'{name}: existing streamer state unavailable')
+        result[name] = (item['Id'], item['State']['Running'], item['State'].get('StartedAt'))
+    return result
+
+
+def arr_running(stack):
+    for name in ARR_SERVICES:
+        item = stack.inspect(name, required=False)
+        if item is None or not isinstance(item.get('State'), dict) or item['State'].get('Running') is not True:
+            return False
+    return True
+
+
+def start_arr_onboarding(stack):
+    """First-run UIs only. Empty state prevents restored jobs/providers from starting."""
+    model = stack.config()
+    validate_storage(stack.root, int(stack.env['MINIMUM_FREE_GIB']))
+    excluded = tuple(name for name in NETWORKS if name not in ARR_SERVICES + STREAMER_SERVICES)
+    before = service_stop_states(stack, excluded)
+    streamers_before = streamer_snapshots(stack)
+    service_stop_states(stack, ARR_SERVICES)
+    for name in ARR_SERVICES:
+        service = model['services'][name]
+        require(not service.get('network_mode'), f'{name}: independent application network required')
+        directory = stack.root / 'config' / name
+        protected(directory, directory=True)
+        require(not any(directory.iterdir()),
+                f'{name}: first-run onboarding requires empty configuration; preserve existing state')
+    try:
+        stack.compose('up', '--detach', '--no-deps', *ARR_SERVICES, timeout=300)
+        stack.wait(lambda: arr_running(stack), timeout=180)
+        stack.containment(ARR_SERVICES)
+        require(service_stop_states(stack, excluded) == before
+                and streamer_snapshots(stack) == streamers_before,
+                'Unselected service state changed during ARR onboarding')
+    except BaseException:
+        stopped = stack.compose('stop', '--timeout', '30', *ARR_SERVICES, checked=False)
+        try:
+            service_stop_states(stack, ARR_SERVICES)
+            require(stopped.returncode == 0 and service_stop_states(stack, excluded) == before
+                    and streamer_snapshots(stack) == streamers_before,
+                    'ARR onboarding cleanup or preserved service state could not be proven')
+        except BaseException:
+            raise GateError('ARR onboarding failed; inspect local service state before continuing') from None
+        raise
+    print(json.dumps({'services': {name: 'running_for_owner_onboarding' for name in ARR_SERVICES},
+                      'other_services': 'unchanged', 'downloads': 'not_configured',
+                      'application_authentication': 'owner_setup_required',
+                      'production_readiness': 'not_verified'}))
+    print('ARR first-run UIs started; finish owner authentication locally before configuration.')
+
+
+def configure_arr(stack):
+    stack.config()
+    validate_storage(stack.root, int(stack.env['MINIMUM_FREE_GIB']))
+    excluded = tuple(name for name in NETWORKS if name not in ARR_SERVICES + STREAMER_SERVICES)
+    before = service_stop_states(stack, excluded)
+    streamers_before = streamer_snapshots(stack)
+    stack.containment(ARR_SERVICES)
+
+    def preserved():
+        try:
+            stack.containment(ARR_SERVICES)
+            require(service_stop_states(stack, excluded) == before
+                    and streamer_snapshots(stack) == streamers_before,
+                    'Unselected service state changed during ARR configuration')
+        except BaseException:
+            stack.compose('stop', '--timeout', '30', *ARR_SERVICES, checked=False)
+            service_stop_states(stack, ARR_SERVICES)
+            raise GateError('ARR containment/preserved-state check failed; ARR stopped, inspect locally') from None
+
+    try:
+        for name in ARR_SERVICES:
+            directory = stack.root / 'config' / name
+            protected(directory, directory=True)
+            path = directory / 'config.xml'
+            no_symlinks(path)
+            descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+            try:
+                info = os.fstat(descriptor)
+                require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+                        and info.st_uid in {0, primary_identity()[0]}
+                        and stat.S_IMODE(info.st_mode) in {0o600, 0o644},
+                        f'{name}: unsafe generated configuration file')
+                os.fchmod(descriptor, 0o600)
+            finally:
+                os.close(descriptor)
+        evidence = arr_bootstrap(stack, Api, protected, atomic_write)
+    except BaseException:
+        # The API bootstrap admits only empty queues/libraries and no providers
+        # or clients. Preserve its safe UI state for a local authentication retry.
+        preserved()
+        raise
+    preserved()
+    print(json.dumps(evidence))
+    print('ARR core configuration saved and read back; providers, downloads and readiness remain pending.')
+
+
 def start(stack):
     try:
         stack.config()
@@ -1124,7 +1240,7 @@ def cli(argv=None):
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='operation', required=True)
-    for name in ('init', 'validate-config', 'storage', 'setup-control-auth', 'streamers', 'start', 'stop',
+    for name in ('init', 'validate-config', 'storage', 'setup-control-auth', 'streamers', 'arr-onboard', 'arr-configure', 'start', 'stop',
                  'harden', 'privacy', 'readiness', 'storage-guard', 'jellyfin-configure', 'jellyfin-intel-test'):
         sub.add_parser(name)
     inventory = sub.add_parser('inspect-intel')
@@ -1179,6 +1295,10 @@ def cli(argv=None):
             print('Dedicated IPv4 WireGuard profile imported privately; no services started.')
         elif args.operation == 'streamers':
             start_streamers(stack)
+        elif args.operation == 'arr-onboard':
+            start_arr_onboarding(stack)
+        elif args.operation == 'arr-configure':
+            configure_arr(stack)
         elif args.operation == 'start':
             start(stack)
         elif args.operation == 'stop':
