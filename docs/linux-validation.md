@@ -149,7 +149,8 @@ hardware and reboot tests remained outstanding. Normal startup rejects failed or
 unknown policy rather than declaring download readiness.
 
 
-The configured-work startup failure cleanup is prepared source only. After the
+The configured-work startup failure cleanup is installed in the immutable
+controller release recorded below; its live failure behavior remains untested. After the
 bulk application startup request is attempted (flag set before the request),
 it independently stops/proves qBittorrent and the fixed seven work-producing
 services. Retained VPN/streamer/dashboard services require fresh strict state or
@@ -164,8 +165,27 @@ Compose 5.6.0 for configuration rendering and available age tools for disposable
 synthetic encrypted backup/restore tests; no Docker daemon operation was needed.
 The initial Arr run exposed fixture request/response aliasing, corrected by
 recording a separate outgoing request snapshot; the reviewer accepted the fix.
-Application source did not need a test-driven change. New hosted CI results are
-not claimed; older hosted successes are historical evidence only.
+Application source did not need a test-driven change. Hosted security-static
+[passed at 42785ba](https://github.com/ishank26/media_server/actions/runs/37665460521).
+The manual suites remain local evidence, outside hosted default discovery.
 No runtime/startup, shutdown, VPN, download, playback or
 reboot acceptance follows from that check. See the deferred README for the
 owner-authorized future fixture command and mocked-boundary limits.
+
+## Immutable controller installation, 2026-10-07
+
+Normal reviewed preparation installed fourteen-asset release
+`3952731b256b31843589637b16c5ea9fa6fd13d8eb50cced7a2a8070acebd9ec`
+under `/usr/local/lib/media-server/releases/`. Independent inspection verified
+the manifest digest, every asset hash, exact file/directory inventory, root
+ownership, permissions and single-link regular files. Container states matched
+the private pre-install capture; installation started no services.
+
+The protected controller's read-only `storage` and `validate-config` commands
+passed internal-NVMe placement, the 200 GiB reserve and effective Compose policy.
+Metadata checks found the expected dedicated WireGuard profile, Gluetun control
+authorization/key and qBittorrent credential missing or empty. Contents were not
+read. Full configured startup, live privacy/failure cleanup, download/import,
+authenticated client playback, concurrent load and reboot remain unaccepted.
+Earlier release8579 recovery evidence remains historical. Existing populated
+application state must not be sent through the empty first-run onboarding paths.
