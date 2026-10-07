@@ -107,7 +107,8 @@ class FakeApi:
         if self.fail_write:
             raise GateError('Synthetic API write failure')
         payload = copy.deepcopy(json_body)
-        self.writes.append((method, endpoint, payload))
+        # Preserve the outgoing request before simulating server-generated IDs.
+        self.writes.append((method, endpoint, copy.deepcopy(payload)))
         if endpoint == '/api/v3/config/mediamanagement/1':
             self.values['/api/v3/config/mediamanagement'] = payload
         elif endpoint == '/api/v3/rootfolder':

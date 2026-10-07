@@ -156,10 +156,16 @@ services. Retained VPN/streamer/dashboard services require fresh strict state or
 selected containment; unknown/uncontained services receive individual stop and
 proof. Cleanup failures cannot skip remaining attempts and produce a fixed
 sanitized critical error. Full success gate order and pre-application failure
-scope are unchanged. `tests/deferred/start_cleanup_cases.py` is manual-only and
-unrun, outside default discovery/CI. Hosted CI for this new source is also
-intentionally deferred under the owner’s test deferral; prior hosted successes
-do not validate this change. Source AST syntax was checked without
-imports or execution. No runtime/startup, shutdown, VPN, download, playback or
+scope are unchanged. `tests/deferred/start_cleanup_cases.py` remains manual-only, outside default
+discovery/CI. Owner-authorized offline execution on 2026-10-07 passed all 11
+methods. Arr (17), SAB (8), Seerr-Plex (10) and the existing Linux suite (73) also
+passed: 119 methods total, zero skips. The Linux suite used standalone official
+Compose 5.6.0 for configuration rendering and available age tools for disposable
+synthetic encrypted backup/restore tests; no Docker daemon operation was needed.
+The initial Arr run exposed fixture request/response aliasing, corrected by
+recording a separate outgoing request snapshot; the reviewer accepted the fix.
+Application source did not need a test-driven change. New hosted CI results are
+not claimed; older hosted successes are historical evidence only.
+No runtime/startup, shutdown, VPN, download, playback or
 reboot acceptance follows from that check. See the deferred README for the
 owner-authorized future fixture command and mocked-boundary limits.

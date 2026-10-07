@@ -1,15 +1,19 @@
 # Deferred Arr, SAB and Seerr-Plex fixture checks
 
-These checks have been written for later owner-authorized verification. They have
-not been executed. Do not run, import, or add them to automatic discovery while
-the owner's explicit deferral remains in effect.
+Owner resumed offline fixture execution on 2026-10-07. Arr (17), SAB (8),
+Seerr-Plex (10) and full-start cleanup (11) now pass: 46 methods, zero skips.
+The initial Arr run caught request/response aliasing in its fake API; recording
+a separate request snapshot fixed the fixture without changing application code.
+The independent reviewer accepted that fix. These suites remain manual-only;
+do not add them to automatic discovery without a separate scope decision.
 
-When the owner explicitly resumes this test work, run from the repository root:
+To repeat these authorized offline checks, run from the repository root with
+bytecode disabled:
 
 ```sh
-python3 tests/deferred/arr_setup_cases.py -v
-python3 tests/deferred/sab_onboarding_cases.py -v
-python3 tests/deferred/seerr_plex_onboarding_cases.py -v
+PYTHONDONTWRITEBYTECODE=1 python3 -B tests/deferred/arr_setup_cases.py -v
+PYTHONDONTWRITEBYTECODE=1 python3 -B tests/deferred/sab_onboarding_cases.py -v
+PYTHONDONTWRITEBYTECODE=1 python3 -B tests/deferred/seerr_plex_onboarding_cases.py -v
 ```
 
 The files deliberately use `*_cases.py`, outside `tests/linux`, so the existing
@@ -56,12 +60,11 @@ checks. This manual fixture command does not start services, configure providers
 connect indexers/download clients, or admit media work.
 
 
-## Configured startup failure cleanup — prepared, not run
+## Configured startup failure cleanup — offline checks passed
 
-`start_cleanup_cases.py` contains manual-only synthetic cases for late full-start
-failure cleanup. Do not run/import it or add it to CI/default discovery while
-the owner's test deferral applies. Later, only after execution is authorized,
-run as an ordinary user from this repository (never sudo):
+`start_cleanup_cases.py` contains 11 passing manual-only synthetic cases for late
+full-start failure cleanup. Repeat as an ordinary user from this repository
+(never sudo); it remains outside CI/default discovery:
 
 ```sh
 python3 -I -B tests/deferred/start_cleanup_cases.py -v
@@ -84,4 +87,5 @@ exact-target cleanup on unknown/inspection/containment failures, continuation
 when retained cleanup fails, and unchanged success gate order. The critical error
 check excludes fixture detail and raw exception causes. Real Compose stop timing,
 inspection races and selected containment are not established by fake responses.
-Only AST syntax parsing was performed during authoring; this suite is unrun.
+Authoring used AST syntax checks only. The owner subsequently authorized offline
+execution; all 11 methods passed on 2026-10-07, without live operations.

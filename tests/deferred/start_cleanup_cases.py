@@ -1,4 +1,4 @@
-"""Manual-only startup cleanup fixtures; authored but NOT RUN.
+"""Manual-only startup cleanup fixtures; offline execution owner-authorized.
 
 Future execution selects candidate AST functions with fake stack boundaries.
 No source imports, subprocesses, containers, runtime paths or credentials.

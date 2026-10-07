@@ -325,8 +325,8 @@ services. Any failed stop or unproven shutdown reports a fixed critical error;
 a fully verified cleanup re-raises the original failure. Before that application
 startup request, failure keeps the existing qBittorrent-only cleanup scope.
 
-These changes are reviewed source preparation; the new manual failure fixtures
-and live behavior have not been run. Isolated first-run onboarding commands
+These changes are reviewed source with 11 passing offline failure fixtures;
+live behavior remains unverified. Isolated first-run onboarding commands
 remain separate. An empty SABnzbd wizard has no provider or queued work;
 existing SABnzbd config must pass offline safety checks before startup. Configure
 its `/data/downloads` paths, both **200G** guards, provider TLS and categories.
