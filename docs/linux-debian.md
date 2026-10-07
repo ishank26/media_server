@@ -313,14 +313,27 @@ checks storage; runs the authoritative privacy outage/recovery test; starts the
 other applications; validates live containment and application policy; and only
 then permits guarded storage recovery and prints `PRIVACY GATE PASSED`.
 
-First-run applications can remain available locally for onboarding after a failed
-application gate, while qBittorrent is stopped. An empty SABnzbd wizard has no
-provider or queued work; existing SABnzbd config must pass its offline safety
-checks before it may start. Configure its `/data/downloads` paths, both **200G**
-guards, provider TLS, and categories before restarting. Configure ARR authentication,
-indexers and client categories; use one authorized bounded movie/TV metadata item
-for assigned-profile acceptance. Claim Plex locally and set its movie/TV roots.
-Protect secret-bearing configuration files with mode 0600. Rerun normal startup.
+After the full application startup request has been attempted, any startup,
+containment, application-policy or guarded recovery failure stops qBittorrent,
+Radarr, Sonarr, Prowlarr, both Seerr services, SABnzbd and Bindery. Every stop and
+strict stopped/absent check is attempted independently. Unknown or malformed
+states do not count as stopped. Gluetun, Plex, Jellyfin, Homepage and Kuma remain
+only when a fresh strict stopped/absent check or selected-service containment
+check passes. A retained service with unknown state or failed containment is
+stopped and checked individually. Cleanup never starts, recreates or deletes
+services. Any failed stop or unproven shutdown reports a fixed critical error;
+a fully verified cleanup re-raises the original failure. Before that application
+startup request, failure keeps the existing qBittorrent-only cleanup scope.
+
+These changes are reviewed source preparation; the new manual failure fixtures
+and live behavior have not been run. Isolated first-run onboarding commands
+remain separate. An empty SABnzbd wizard has no provider or queued work;
+existing SABnzbd config must pass offline safety checks before startup. Configure
+its `/data/downloads` paths, both **200G** guards, provider TLS and categories.
+Configure ARR authentication, indexers and client categories; use one authorized
+bounded movie/TV metadata item for assigned-profile acceptance. Claim Plex locally
+and set its movie/TV roots. Protect secret-bearing config with mode 0600. Rerun
+normal startup only when its credential and deferred verification gates are met.
 
 No privacy bypass is provided. Forwarding is blocked because the Linux periodic
 port reconciler is not ported; keep `VPN_PORT_FORWARDING=off`. Tailscale routes,

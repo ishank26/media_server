@@ -147,3 +147,19 @@ are explicit: provider forwarding is blocked; continuous guard scheduling is not
 enabled; noncritical floating image debt remains; at that baseline, all live application/privacy,
 hardware and reboot tests remained outstanding. Normal startup rejects failed or
 unknown policy rather than declaring download readiness.
+
+
+The configured-work startup failure cleanup is prepared source only. After the
+bulk application startup request is attempted (flag set before the request),
+it independently stops/proves qBittorrent and the fixed seven work-producing
+services. Retained VPN/streamer/dashboard services require fresh strict state or
+selected containment; unknown/uncontained services receive individual stop and
+proof. Cleanup failures cannot skip remaining attempts and produce a fixed
+sanitized critical error. Full success gate order and pre-application failure
+scope are unchanged. `tests/deferred/start_cleanup_cases.py` is manual-only and
+unrun, outside default discovery/CI. Hosted CI for this new source is also
+intentionally deferred under the owner’s test deferral; prior hosted successes
+do not validate this change. Source AST syntax was checked without
+imports or execution. No runtime/startup, shutdown, VPN, download, playback or
+reboot acceptance follows from that check. See the deferred README for the
+owner-authorized future fixture command and mocked-boundary limits.

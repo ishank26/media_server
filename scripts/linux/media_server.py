@@ -48,6 +48,8 @@ PRIMARY_ACCOUNT = 'ishank'
 STREAMER_SERVICES = ('plex', 'jellyfin')
 DOWNLOAD_SERVICES = ('gluetun', 'qbittorrent')
 ARR_SERVICES = ('radarr', 'sonarr', 'prowlarr')
+STARTUP_WORK_SERVICES = ('radarr', 'sonarr', 'prowlarr', 'seerr', 'seerr-plex', 'sabnzbd', 'bindery')
+STARTUP_RETAINED_SERVICES = ('gluetun', 'plex', 'jellyfin', 'homepage', 'uptime-kuma')
 
 
 def primary_identity():
@@ -1162,7 +1164,59 @@ def configure_arr(stack):
     print('ARR core configuration saved and read back; providers, downloads and readiness remain pending.')
 
 
+def _stop_failed_start_service(stack, name):
+    """Attempt stop and strict proof independently; never mask other cleanup."""
+    failed = False
+    try:
+        result = stack.compose('stop', '--timeout', '30', name, checked=False)
+        require(result.returncode == 0, 'Startup cleanup stop failed')
+    except BaseException:
+        failed = True
+    try:
+        service_stop_states(stack, (name,))
+    except BaseException:
+        failed = True
+    return not failed
+
+
+def cleanup_failed_application_start(stack):
+    """Quiesce work; retain other services only with fresh containment proof."""
+    failed = False
+    try:
+        stack.stop_qbit()
+    except BaseException:
+        failed = True
+    # stop_qbit's inherited truthiness check is not sufficient for unknown state.
+    try:
+        service_stop_states(stack, ('qbittorrent',))
+    except BaseException:
+        failed = True
+    for name in STARTUP_WORK_SERVICES:
+        if not _stop_failed_start_service(stack, name):
+            failed = True
+    for name in STARTUP_RETAINED_SERVICES:
+        try:
+            item = stack.inspect(name, required=False)
+            if item is None:
+                service_stop_states(stack, (name,))
+                continue
+            state = item.get('State') if type(item) is dict else None
+            require(type(state) is dict and type(state.get('Running')) is bool,
+                    'Startup retained service state unknown')
+            if state['Running'] is False:
+                service_stop_states(stack, (name,))
+            else:
+                stack.containment((name,))
+        except BaseException:
+            # Uncontained or unknown retained services cannot be preserved.
+            if not _stop_failed_start_service(stack, name):
+                failed = True
+    if failed:
+        raise GateError('CRITICAL: startup cleanup failed or service shutdown could not be proven; inspect locally through trusted administration') from None
+
+
 def start(stack):
+    applications_attempted = False
     try:
         stack.config()
         validate_storage(stack.root, int(stack.env['MINIMUM_FREE_GIB']))
@@ -1182,8 +1236,8 @@ def start(stack):
         qbit.harden()
         storage_guard(stack, qbit)
         payload = privacy_gate(stack, qbit)
-        # Other services stay available for local onboarding, but the qBittorrent ready
-        # declaration is blocked if a migrated application policy is unimplemented.
+        # Mark before the request: a timeout can follow partial application startup.
+        applications_attempted = True
         stack.compose('up', '--detach', *[n for n in NETWORKS if n not in {'gluetun', 'qbittorrent'}])
         stack.containment()
         application_evidence = app_policy(stack)
@@ -1192,7 +1246,10 @@ def start(stack):
         print(json.dumps(application_evidence))
         print('PRIVACY GATE PASSED; local application policies verified; production acceptance remains separate')
     except BaseException:
-        stack.stop_qbit()
+        if applications_attempted:
+            cleanup_failed_application_start(stack)
+        else:
+            stack.stop_qbit()
         raise
 
 

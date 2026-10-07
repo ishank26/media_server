@@ -54,3 +54,34 @@ import, library assignment, Plex owner claim, client playback, hardware
 transcoding, or reboot recovery. Those remain separate owner-authorized live
 checks. This manual fixture command does not start services, configure providers,
 connect indexers/download clients, or admit media work.
+
+
+## Configured startup failure cleanup — prepared, not run
+
+`start_cleanup_cases.py` contains manual-only synthetic cases for late full-start
+failure cleanup. Do not run/import it or add it to CI/default discovery while
+the owner's test deferral applies. Later, only after execution is authorized,
+run as an ordinary user from this repository (never sudo):
+
+```sh
+python3 -I -B tests/deferred/start_cleanup_cases.py -v
+```
+
+The entry point and every fixture refuse root. Future execution compiles only
+selected source AST definitions for startup/cleanup and strict stop-state helpers;
+it does execute those candidate functions, but does not import source modules,
+helpers or dependencies. All process/container/credential/hardware/storage/API
+boundaries are fake. Global subprocess/privilege calls are blocked. No source
+function opens a runtime path; the unused fake root is a placeholder, and no
+fixture writes files. No live Docker, systemd, router, download or auth operation
+occurs. The filename remains outside unittest/pytest default `test*.py` discovery.
+
+Prepared cases cover fixed work/retained scopes, pre-bulk failure preservation,
+bulk-up timeout after effects, containment/app-policy/guarded-recovery failures,
+independent qBittorrent cleanup/proof, stop errors and nonzero results, malformed
+or running stop states, fresh contained/stopped/absent retained-service decisions,
+exact-target cleanup on unknown/inspection/containment failures, continuation
+when retained cleanup fails, and unchanged success gate order. The critical error
+check excludes fixture detail and raw exception causes. Real Compose stop timing,
+inspection races and selected containment are not established by fake responses.
+Only AST syntax parsing was performed during authoring; this suite is unrun.
