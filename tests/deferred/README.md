@@ -1,4 +1,4 @@
-# Deferred Arr fixture checks
+# Deferred Arr and SAB fixture checks
 
 These checks have been written for later owner-authorized verification. They have
 not been executed. Do not run, import, or add them to automatic discovery while
@@ -8,6 +8,7 @@ When the owner explicitly resumes this test work, run from the repository root:
 
 ```sh
 python3 tests/deferred/arr_setup_cases.py -v
+python3 tests/deferred/sab_onboarding_cases.py -v
 ```
 
 The file deliberately uses `arr_setup_cases.py`, outside `tests/linux`, so the
@@ -30,6 +31,10 @@ integration guard race, and partial transaction failure. Onboarding cases
 cover empty first-run state, Arr-only startup with no dependencies, excluded
 provider/download services, preservation of streamer identities, and cleanup
 after readiness, containment, identity, or stop failures.
+SAB cases cover fresh SAB-only startup, retained configuration/orphan queue
+state, running/unknown excluded services, containment of preserved running
+streamer/ARR apps before startup, preservation of their IDs/running/start times,
+and SAB-only cleanup after readiness, containment, identity or stop failures.
 Configuration wrapper cases preserve the safe UI after an owner authentication
 rejection and stop Arr when a streamer's preserved identity/state changes or
 initial containment fails. An initial containment failure must precede API

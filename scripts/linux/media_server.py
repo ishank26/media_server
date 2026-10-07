@@ -929,10 +929,10 @@ def start_streamers(stack):
     print('Plex and Jellyfin started in isolation; no VPN, qBittorrent, or readiness claim was made.')
 
 
-def streamer_snapshots(stack):
+def service_snapshots(stack, services):
     """Bounded identity/state comparison; never capture config or application secrets."""
     result = {}
-    for name in STREAMER_SERVICES:
+    for name in services:
         item = stack.inspect(name, required=False)
         if item is None:
             result[name] = None
@@ -941,9 +941,70 @@ def streamer_snapshots(stack):
                 and type(item['State'].get('Running')) is bool
                 and isinstance(item.get('Id'), str)
                 and re.fullmatch(r'[a-f0-9]{64}', item['Id']) is not None,
-                f'{name}: existing streamer state unavailable')
+                f'{name}: existing service state unavailable')
         result[name] = (item['Id'], item['State']['Running'], item['State'].get('StartedAt'))
     return result
+
+
+def streamer_snapshots(stack):
+    return service_snapshots(stack, STREAMER_SERVICES)
+
+
+def start_sab_onboarding(stack):
+    """Fresh SAB wizard only; preserve streamers/ARR and refuse restored SAB state."""
+    model = stack.config()
+    validate_storage(stack.root, int(stack.env['MINIMUM_FREE_GIB']))
+    preserved_services = STREAMER_SERVICES + ARR_SERVICES
+    excluded = tuple(name for name in NETWORKS
+                     if name not in preserved_services + ('sabnzbd',))
+    before = service_stop_states(stack, excluded)
+    preserved_before = service_snapshots(stack, preserved_services)
+    require(all(item is None or isinstance(item[2], str)
+                for item in preserved_before.values()),
+            'Preserved service start timestamps unavailable')
+    running_preserved = tuple(name for name, item in preserved_before.items()
+                              if item is not None and item[1])
+    service_stop_states(stack, ('sabnzbd',))
+    service = model['services']['sabnzbd']
+    require(not service.get('depends_on') and not service.get('network_mode'),
+            'SABnzbd must have an independent application network and no dependencies')
+    directory = stack.root / 'config/sabnzbd'
+    protected(directory, directory=True)
+    require(not any(directory.iterdir()),
+            'SABnzbd first-run onboarding requires empty configuration; preserve existing state')
+
+    def preserved():
+        if running_preserved:
+            stack.containment(running_preserved)
+        require(service_stop_states(stack, excluded) == before
+                and service_snapshots(stack, preserved_services) == preserved_before,
+                'Unselected service state changed during SABnzbd onboarding')
+
+    preserved()
+    try:
+        stack.compose('up', '--detach', '--no-deps', 'sabnzbd', timeout=300)
+        def running():
+            item = stack.inspect('sabnzbd', required=False)
+            return (isinstance(item, dict) and isinstance(item.get('State'), dict)
+                    and item['State'].get('Running') is True)
+        stack.wait(running, timeout=180)
+        stack.containment(('sabnzbd',))
+        preserved()
+    except BaseException:
+        try:
+            stopped = stack.compose('stop', '--timeout', '30', 'sabnzbd', checked=False)
+            service_stop_states(stack, ('sabnzbd',))
+            require(stopped.returncode == 0, 'SABnzbd onboarding cleanup failed')
+            preserved()
+        except BaseException:
+            raise GateError('SABnzbd onboarding failed; inspect local service state before continuing') from None
+        raise
+    print(json.dumps({'services': {'sabnzbd': 'running_for_owner_onboarding'},
+                      'other_services': 'unchanged', 'providers': 'not_configured',
+                      'downloads': 'not_configured',
+                      'application_authentication': 'owner_setup_required',
+                      'production_readiness': 'not_verified'}))
+    print('SABnzbd first-run UI started; finish owner authentication and storage policy locally before adding a provider.')
 
 
 def arr_running(stack):
@@ -1239,7 +1300,7 @@ def cli(argv=None):
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='operation', required=True)
-    for name in ('init', 'validate-config', 'storage', 'setup-control-auth', 'streamers', 'arr-onboard', 'arr-configure', 'start', 'stop',
+    for name in ('init', 'validate-config', 'storage', 'setup-control-auth', 'streamers', 'arr-onboard', 'arr-configure', 'sab-onboard', 'start', 'stop',
                  'harden', 'privacy', 'readiness', 'storage-guard', 'jellyfin-configure', 'jellyfin-intel-test'):
         sub.add_parser(name)
     inventory = sub.add_parser('inspect-intel')
@@ -1298,6 +1359,8 @@ def cli(argv=None):
             start_arr_onboarding(stack)
         elif args.operation == 'arr-configure':
             configure_arr(stack)
+        elif args.operation == 'sab-onboard':
+            start_sab_onboarding(stack)
         elif args.operation == 'start':
             start(stack)
         elif args.operation == 'stop':

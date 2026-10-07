@@ -216,6 +216,40 @@ once the apps have created configuration, it will refuse subsequent invocation.
 Restarting configured apps requires a separately reviewed continuation or the
 normal credential/privacy-gated `start` path.
 
+### SABnzbd first-run onboarding
+
+After installing the reviewed source release, use the same trusted root shell:
+
+```bash
+"$MSCTL" sab-onboard
+```
+
+This starts only SABnzbd with `--no-deps`, after checking the effective Compose
+policy, internal NVMe reserve, stopped/absent SAB container and entirely empty
+`config/sabnzbd` directory. Existing configuration, queue or other state is
+refused and retained; do not delete it to force onboarding. Plex, Jellyfin and
+the three ARR apps retain their container IDs, running states and start times;
+their running containers must pass containment before and after startup. All
+other managed services must stay absent/stopped. Failure stops SABnzbd only and
+checks that preserved apps remain unchanged.
+
+Open `http://127.0.0.1:8081` locally or forward that port privately over SSH.
+Complete owner authentication locally. Before adding any provider, set the
+queue to paused; leave schedules, RSS, watched-folder ingestion and test downloads
+disabled. Do not add NZBs or media during configuration. Set the
+incomplete and complete directories to `/data/downloads/incomplete` and
+`/data/downloads/complete`, set both free-space guards to at least 200 GiB (or
+the configured higher reserve), and enable full-disk autoresume. Keep provider
+credentials and API keys local. Every enabled provider must use TLS. Categories
+`radarr`, `sonarr` and `books` are required by the application policy. Provider,
+indexer and download-client configuration are separate steps; this command adds
+none and admits no downloads. It is a one-time empty-state path, does not run
+the torrent/privacy gates, and makes no production-readiness claim.
+The generated `/srv/media-server/config/sabnzbd/sabnzbd.ini` contains credentials;
+trusted administration must verify its ancestors, regular file type, single link
+and expected ownership before setting it to 0600. Keep its private directory at
+0700. The onboarding command does not read or export generated credentials.
+
 Run secret provisioning interactively on the host through the same protected
 release; never provide real values through chat, Git, arguments, or environment
 variables:
