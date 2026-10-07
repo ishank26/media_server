@@ -1,4 +1,4 @@
-# Deferred Arr and SAB fixture checks
+# Deferred Arr, SAB and Seerr-Plex fixture checks
 
 These checks have been written for later owner-authorized verification. They have
 not been executed. Do not run, import, or add them to automatic discovery while
@@ -9,12 +9,13 @@ When the owner explicitly resumes this test work, run from the repository root:
 ```sh
 python3 tests/deferred/arr_setup_cases.py -v
 python3 tests/deferred/sab_onboarding_cases.py -v
+python3 tests/deferred/seerr_plex_onboarding_cases.py -v
 ```
 
-The file deliberately uses `arr_setup_cases.py`, outside `tests/linux`, so the
-existing Linux checks and unittest's default `test*.py` discovery do not select
-it. No dependency installation, administrator access, Docker, or running Arr
-applications are needed for this manual fixture command.
+The files deliberately use `*_cases.py`, outside `tests/linux`, so the existing
+Linux checks and unittest's default `test*.py` discovery do not select them.
+No dependency installation, administrator access, Docker, or running applications
+are needed for these manual fixture commands.
 
 The suite uses bounded synthetic API responses, synthetic keys, disposable
 temporary files, and fake container state. Process and network entry points are
@@ -35,6 +36,10 @@ SAB cases cover fresh SAB-only startup, retained configuration/orphan queue
 state, running/unknown excluded services, containment of preserved running
 streamer/ARR apps before startup, preservation of their IDs/running/start times,
 and SAB-only cleanup after readiness, containment, identity or stop failures.
+[Seerr-Plex cases](seerr_plex_onboarding_cases.py) cover target-only startup,
+retained settings/database state, dependency/shared-network refusal, excluded
+services, preservation of streamer/ARR/SAB and separate Jellyfin Seerr identities,
+running states and start times, pre/post containment, and target-only cleanup.
 Configuration wrapper cases preserve the safe UI after an owner authentication
 rejection and stop Arr when a streamer's preserved identity/state changes or
 initial containment fails. An initial containment failure must precede API

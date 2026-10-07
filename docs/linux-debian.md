@@ -250,6 +250,36 @@ trusted administration must verify its ancestors, regular file type, single link
 and expected ownership before setting it to 0600. Keep its private directory at
 0700. The onboarding command does not read or export generated credentials.
 
+### Seerr for Plex first-run onboarding
+
+After the owner has completed Plex setup and ARR/SAB configuration, install the
+reviewed source release and use the same trusted root shell:
+
+```bash
+"$MSCTL" seerr-plex-onboard
+```
+
+This starts only `seerr-plex` with `--no-deps`, after effective Compose and NVMe
+storage validation. Its container must be stopped/absent and its protected
+`config/seerr-plex` directory must be entirely empty. Existing state is refused
+and retained; do not remove it to force this one-time path. Plex, Jellyfin, ARR,
+SABnzbd and the separate Jellyfin `seerr` instance retain their container IDs,
+running states and start times. Running preserved services must pass containment
+before and after startup. Gluetun, qBittorrent, Bindery, Homepage and Kuma must
+remain stopped/absent. Failure after startup attempts to stop only `seerr-plex`
+and verifies its stop state and preservation of the other services. Unproven
+cleanup requires local inspection before continuing.
+
+Open `http://127.0.0.1:5056` locally or forward that port privately over SSH.
+Complete owner Plex sign-in and select the owner's Plex server and libraries
+locally. Keep credentials and API keys private. ARR connections and request
+approval settings remain separate owner configuration steps; keep automatic
+approval disabled and do not submit requests or trigger downloads during this
+phase. This command does not authenticate, connect applications, run privacy
+checks, start the full stack or prove production readiness. Once Seerr writes
+configuration, this command refuses reuse; any later restart needs a separately
+reviewed continuation.
+
 Run secret provisioning interactively on the host through the same protected
 release; never provide real values through chat, Git, arguments, or environment
 variables:

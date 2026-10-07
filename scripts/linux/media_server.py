@@ -1007,6 +1007,69 @@ def start_sab_onboarding(stack):
     print('SABnzbd first-run UI started; finish owner authentication and storage policy locally before adding a provider.')
 
 
+def start_seerr_plex_onboarding(stack):
+    """Fresh Plex request UI only; preserve existing streamer/ARR/SAB/Seerr state."""
+    target = 'seerr-plex'
+    model = stack.config()
+    validate_storage(stack.root, int(stack.env['MINIMUM_FREE_GIB']))
+    preserved_services = STREAMER_SERVICES + ARR_SERVICES + ('sabnzbd', 'seerr')
+    excluded = tuple(name for name in NETWORKS
+                     if name not in preserved_services + (target,))
+    before = service_stop_states(stack, excluded)
+    preserved_before = service_snapshots(stack, preserved_services)
+    require(all(item is None or isinstance(item[2], str)
+                for item in preserved_before.values()),
+            'Preserved service start timestamps unavailable')
+    running_preserved = tuple(name for name, item in preserved_before.items()
+                              if item is not None and item[1])
+    service_stop_states(stack, (target,))
+    service = model['services'][target]
+    require(not service.get('depends_on') and not service.get('network_mode'),
+            'Seerr-Plex must have independent application networks and no dependencies')
+    directory = stack.root / 'config' / target
+    protected(directory, directory=True)
+    require(not any(directory.iterdir()),
+            'Seerr-Plex first-run onboarding requires empty configuration; preserve existing state')
+
+    def preserved():
+        if running_preserved:
+            stack.containment(running_preserved)
+        require(service_stop_states(stack, excluded) == before
+                and service_snapshots(stack, preserved_services) == preserved_before,
+                'Unselected service state changed during Seerr-Plex onboarding')
+
+    preserved()
+    try:
+        stack.compose('up', '--detach', '--no-deps', target, timeout=300)
+
+        def running():
+            item = stack.inspect(target, required=False)
+            return (isinstance(item, dict) and isinstance(item.get('State'), dict)
+                    and item['State'].get('Running') is True)
+
+        stack.wait(running, timeout=180)
+        stack.containment((target,))
+        preserved()
+    except BaseException:
+        try:
+            stopped = stack.compose('stop', '--timeout', '30', target, checked=False)
+            service_stop_states(stack, (target,))
+            require(stopped.returncode == 0, 'Seerr-Plex onboarding cleanup failed')
+            preserved()
+        except BaseException:
+            raise GateError('Seerr-Plex onboarding failed; inspect local service state before continuing') from None
+        raise
+    print(json.dumps({'services': {target: 'running_for_owner_onboarding'},
+                      'other_services': 'unchanged',
+                      'plex_connection': 'owner_setup_required',
+                      'arr_connections': 'not_configured',
+                      'request_approval_policy': 'owner_setup_required',
+                      'downloads': 'not_requested',
+                      'application_authentication': 'owner_setup_required',
+                      'production_readiness': 'not_verified'}))
+    print('Seerr-Plex first-run UI started; finish owner sign-in and connections locally; downloads and readiness remain unverified.')
+
+
 def arr_running(stack):
     for name in ARR_SERVICES:
         item = stack.inspect(name, required=False)
@@ -1300,7 +1363,7 @@ def cli(argv=None):
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='operation', required=True)
-    for name in ('init', 'validate-config', 'storage', 'setup-control-auth', 'streamers', 'arr-onboard', 'arr-configure', 'sab-onboard', 'start', 'stop',
+    for name in ('init', 'validate-config', 'storage', 'setup-control-auth', 'streamers', 'arr-onboard', 'arr-configure', 'sab-onboard', 'seerr-plex-onboard', 'start', 'stop',
                  'harden', 'privacy', 'readiness', 'storage-guard', 'jellyfin-configure', 'jellyfin-intel-test'):
         sub.add_parser(name)
     inventory = sub.add_parser('inspect-intel')
@@ -1361,6 +1424,8 @@ def cli(argv=None):
             configure_arr(stack)
         elif args.operation == 'sab-onboard':
             start_sab_onboarding(stack)
+        elif args.operation == 'seerr-plex-onboard':
+            start_seerr_plex_onboarding(stack)
         elif args.operation == 'start':
             start(stack)
         elif args.operation == 'stop':
