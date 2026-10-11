@@ -23,3 +23,10 @@ Thumbs.db
 wireguard.conf
 # Logs
 *.log
+
+# Native Linux private settings and Python bytecode
+stack.env
+*.tar.age
+*.tar.age.sha256
+__pycache__/
+*.pyc

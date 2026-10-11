@@ -73,3 +73,16 @@ jobs:
             echo 'Gluetun control port 8000 must remain internal-only.' >&2
             exit 1
           fi
+
+      - name: Validate native Linux orchestration and failure paths
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends --yes age
+          command -v age
+          command -v age-keygen
+          docker compose version
+          sh -n scripts/linux/media-server
+          python3 -m compileall -q scripts/linux
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests/linux -v

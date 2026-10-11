@@ -56,7 +56,15 @@ Bindery can also send Torznab results to qBittorrent through the dedicated `down
 
 ## First startup
 
-Run:
+For native Debian, use the reviewed protected release's `sab-onboard` command
+from the trusted root shell; follow [Linux onboarding](linux-debian.md#sabnzbd-first-run-onboarding).
+It admits only an empty SAB configuration and starts SAB alone while preserving
+running Plex, Jellyfin and ARR apps. Keep the queue paused and schedules, RSS,
+watched-folder ingestion and test downloads disabled throughout setup. Existing
+SAB state is refused and retained. Provider and indexer settings are entered
+locally, after authentication and storage guards are configured.
+
+For the legacy Windows deployment, run:
 
 ```powershell
 .\scripts\create-folders.ps1
@@ -109,7 +117,11 @@ Completed Download Folder: /data/downloads/complete
 
 SABnzbd, Radarr, Sonarr, and Bindery all see the same `/data/downloads` path in this repository. Do not add Remote Path Mappings for this Docker deployment.
 
-SABnzbd's configured free-space guard is 10 GiB for this single-volume deployment. Full-disk auto-resume is enabled, so a guard-triggered queue can recover after sufficient capacity is restored. Large downloads can still require much more temporary unpacking space; increase the guard when adding large releases.
+Native Debian requires **at least 200 GiB** (or the configured higher reserve)
+for both the incomplete and complete free-space guards. The legacy Windows
+deployment uses a 10 GiB guard. Enable full-disk auto-resume; a guard-triggered
+queue can recover after sufficient capacity is restored. Large downloads can
+require additional temporary unpacking space.
 
 ## SABnzbd categories
 

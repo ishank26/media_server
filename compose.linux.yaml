@@ -1,0 +1,513 @@
+# Linux-only additive overlay. JSON syntax is valid YAML. Do not use alone.
+{
+  "services": {
+    "gluetun": {
+      "restart": "no",
+      "mem_limit": "256m",
+      "pids_limit": 512,
+      "logging": {
+        "driver": "local",
+        "options": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      },
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "${MEDIA_SERVER_ROOT}/config/gluetun",
+          "target": "/gluetun",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "${MEDIA_SERVER_ROOT}/secrets/gluetun",
+          "target": "/run/media-server-secrets/gluetun",
+          "read_only": true,
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "memswap_limit": "256m",
+      "cpus": 1,
+      "environment": {
+        "DNS_SERVER": "on",
+        "DNS_ADDRESS": "127.0.0.1",
+        "DNS_KEEP_NAMESERVER": "off",
+        "DNS_UPSTREAM_RESOLVERS": "cloudflare",
+        "FIREWALL_ENABLED_DISABLING_IT_SHOOTS_YOU_IN_YOUR_FOOT": "on"
+      }
+    },
+    "qbittorrent": {
+      "restart": "no",
+      "mem_limit": "768m",
+      "pids_limit": 512,
+      "logging": {
+        "driver": "local",
+        "options": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      },
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "${MEDIA_SERVER_ROOT}/config/qbittorrent",
+          "target": "/config",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "${MEDIA_SERVER_ROOT}/data/downloads",
+          "target": "/data/downloads",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "environment": {
+        "PUID": "${MEDIA_SERVER_UID}",
+        "PGID": "${MEDIA_SERVER_GID}"
+      },
+      "memswap_limit": "768m",
+      "cpus": 2
+    },
+    "sabnzbd": {
+      "restart": "no",
+      "mem_limit": "768m",
+      "pids_limit": 512,
+      "logging": {
+        "driver": "local",
+        "options": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      },
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "${MEDIA_SERVER_ROOT}/config/sabnzbd",
+          "target": "/config",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "${MEDIA_SERVER_ROOT}/data/downloads",
+          "target": "/data/downloads",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "environment": {
+        "PUID": "${MEDIA_SERVER_UID}",
+        "PGID": "${MEDIA_SERVER_GID}"
+      },
+      "memswap_limit": "768m",
+      "cpus": 2
+    },
+    "bindery": {
+      "restart": "no",
+      "mem_limit": "512m",
+      "pids_limit": 512,
+      "logging": {
+        "driver": "local",
+        "options": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      },
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "${MEDIA_SERVER_ROOT}/config/bindery",
+          "target": "/config",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "${MEDIA_SERVER_ROOT}/data/media/books",
+          "target": "/data/media/books",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "${MEDIA_SERVER_ROOT}/data/downloads",
+          "target": "/data/downloads",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "memswap_limit": "512m",
+      "cpus": 1
+    },
+    "jellyfin": {
+      "tmpfs": ["/transcode:rw,noexec,nosuid,nodev,size=536870912,mode=0700,uid=${MEDIA_SERVER_UID},gid=${MEDIA_SERVER_GID}"],
+      "restart": "no",
+      "mem_limit": "1536m",
+      "pids_limit": 512,
+      "logging": {
+        "driver": "local",
+        "options": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      },
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "${MEDIA_SERVER_ROOT}/config/jellyfin",
+          "target": "/config",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "${MEDIA_SERVER_ROOT}/data/media/movies",
+          "target": "/data/media/movies",
+          "read_only": true,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "${MEDIA_SERVER_ROOT}/data/media/tv",
+          "target": "/data/media/tv",
+          "read_only": true,
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "environment": {
+        "PUID": "${MEDIA_SERVER_UID}",
+        "PGID": "${MEDIA_SERVER_GID}"
+      },
+      "memswap_limit": "1536m",
+      "cpus": 3
+    },
+    "plex": {
+      "restart": "no",
+      "mem_limit": "1024m",
+      "pids_limit": 512,
+      "logging": {
+        "driver": "local",
+        "options": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      },
+      "volumes": [
+        {
+          "type": "tmpfs",
+          "target": "/transcode",
+          "read_only": false,
+          "tmpfs": {
+            "size": 536870912,
+            "mode": 1023
+          }
+        },
+        {
+          "type": "bind",
+          "source": "${MEDIA_SERVER_ROOT}/config/plex",
+          "target": "/config",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "${MEDIA_SERVER_ROOT}/data/media/movies",
+          "target": "/data/media/movies",
+          "read_only": true,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "${MEDIA_SERVER_ROOT}/data/media/tv",
+          "target": "/data/media/tv",
+          "read_only": true,
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "environment": {
+        "PLEX_UID": "${MEDIA_SERVER_UID}",
+        "PLEX_GID": "${MEDIA_SERVER_GID}"
+      },
+      "memswap_limit": "1024m",
+      "cpus": 3
+    },
+    "radarr": {
+      "restart": "no",
+      "mem_limit": "512m",
+      "pids_limit": 512,
+      "logging": {
+        "driver": "local",
+        "options": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      },
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "${MEDIA_SERVER_ROOT}/config/radarr",
+          "target": "/config",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "${MEDIA_SERVER_ROOT}/data/downloads",
+          "target": "/data/downloads",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "${MEDIA_SERVER_ROOT}/data/media/movies",
+          "target": "/data/media/movies",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "environment": {
+        "PUID": "${MEDIA_SERVER_UID}",
+        "PGID": "${MEDIA_SERVER_GID}"
+      },
+      "memswap_limit": "512m",
+      "cpus": 1
+    },
+    "sonarr": {
+      "restart": "no",
+      "mem_limit": "512m",
+      "pids_limit": 512,
+      "logging": {
+        "driver": "local",
+        "options": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      },
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "${MEDIA_SERVER_ROOT}/config/sonarr",
+          "target": "/config",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "${MEDIA_SERVER_ROOT}/data/downloads",
+          "target": "/data/downloads",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "${MEDIA_SERVER_ROOT}/data/media/tv",
+          "target": "/data/media/tv",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "environment": {
+        "PUID": "${MEDIA_SERVER_UID}",
+        "PGID": "${MEDIA_SERVER_GID}"
+      },
+      "memswap_limit": "512m",
+      "cpus": 1
+    },
+    "prowlarr": {
+      "restart": "no",
+      "mem_limit": "384m",
+      "pids_limit": 512,
+      "logging": {
+        "driver": "local",
+        "options": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      },
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "${MEDIA_SERVER_ROOT}/config/prowlarr",
+          "target": "/config",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "environment": {
+        "PUID": "${MEDIA_SERVER_UID}",
+        "PGID": "${MEDIA_SERVER_GID}"
+      },
+      "memswap_limit": "384m",
+      "cpus": 1
+    },
+    "seerr": {
+      "restart": "no",
+      "mem_limit": "384m",
+      "pids_limit": 512,
+      "logging": {
+        "driver": "local",
+        "options": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      },
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "${MEDIA_SERVER_ROOT}/config/seerr",
+          "target": "/app/config",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "memswap_limit": "384m",
+      "cpus": 1
+    },
+    "seerr-plex": {
+      "restart": "no",
+      "mem_limit": "384m",
+      "pids_limit": 512,
+      "logging": {
+        "driver": "local",
+        "options": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      },
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "${MEDIA_SERVER_ROOT}/config/seerr-plex",
+          "target": "/app/config",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "memswap_limit": "384m",
+      "cpus": 1
+    },
+    "homepage": {
+      "restart": "no",
+      "mem_limit": "256m",
+      "pids_limit": 512,
+      "logging": {
+        "driver": "local",
+        "options": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      },
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "${MEDIA_SERVER_ROOT}/config/homepage",
+          "target": "/app/config",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "${MEDIA_SERVER_ROOT}/secrets/homepage",
+          "target": "/run/media-server-secrets/homepage",
+          "read_only": true,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "${MEDIA_SERVER_ROOT}/data",
+          "target": "/media-data",
+          "read_only": true,
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "environment": {
+        "HOMEPAGE_ALLOWED_HOSTS": "localhost:3000,127.0.0.1:3000"
+      },
+      "memswap_limit": "256m",
+      "cpus": 1
+    },
+    "uptime-kuma": {
+      "restart": "no",
+      "mem_limit": "256m",
+      "pids_limit": 512,
+      "logging": {
+        "driver": "local",
+        "options": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      },
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "${MEDIA_SERVER_ROOT}/config/uptime-kuma",
+          "target": "/app/data",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "memswap_limit": "256m",
+      "cpus": 1
+    }
+  }
+}

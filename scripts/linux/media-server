@@ -1,0 +1,5 @@
+#!/bin/sh
+# Native Linux entry point. No .env is sourced or evaluated as shell code.
+set -eu
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+exec python3 "$SCRIPT_DIR/media_server.py" "$@"
