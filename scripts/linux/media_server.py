@@ -220,7 +220,7 @@ class Qbit(Api):
         super().__init__('http://127.0.0.1:8080')
         status, body = self.request('/api/v2/auth/login', credential, structured=False)
         require((status == 204 or status == 200 and body.strip() == b'Ok.')
-                and any(c.name == 'SID' and c.value for c in self.cookies),
+                and any(c.name in {'SID', 'QBT_SID_8080'} and c.value for c in self.cookies),
                 'qBittorrent authentication failed')
 
     def prefs(self):

@@ -541,3 +541,11 @@ not be restarted for this correction.
 Docker inspect may report `CAP_NET_ADMIN` for Compose's `NET_ADMIN`. Live checks
 canonicalize only that exact equivalent spelling; additional capabilities,
 malformed values and all other containment drift remain rejected.
+
+
+The pinned qBittorrent5.2.3 uses `QBT_SID_8080` for its port8080 WebUI session,
+with successful login returning204. The Linux client accepts this exact cookie
+name as well as legacy `SID`; an unrelated cookie or unsuccessful login remains
+rejected. This follows the pinned upstream
+[session-cookie implementation](https://github.com/qbittorrent/qBittorrent/blob/release-5.2.3/src/webui/webapplication.cpp)
+and avoids treating a valid new session as a bad password.

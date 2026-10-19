@@ -794,5 +794,22 @@ class AppPolicyTests(unittest.TestCase):
             validate_arr(api, 'radarr', 'radarr', '/data/media/movies')
 
 
+class QbitSessionCookieTests(unittest.TestCase):
+    def test_pinned_new_cookie_and_legacy_cookie_require_login_success(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);path=root/'secrets/qbittorrent';path.mkdir(parents=True)
+            (path/'credential.json').write_text(json.dumps({'username':'fixture','password':'fixture-only'}))
+            for status,body,cookie,success in [(204,b'', 'QBT_SID_8080',True),
+                    (200,b'Ok.','SID',True),(204,b'','QBT_SID_9999',False),
+                    (204,b'','unrelated',False),(204,b'',None,False),
+                    (200,b'Fails.','QBT_SID_8080',False)]:
+                def init(client,*args,**kwargs):
+                    client.cookies=[] if cookie is None else [SimpleNamespace(name=cookie,value='fixture')]
+                with self.subTest(cookie=cookie,status=status),patch.object(native,'protected'),patch.object(native.Api,'__init__',autospec=True,side_effect=init),patch.object(native.Api,'request',return_value=(status,body)):
+                    if success:native.Qbit(root)
+                    else:
+                        with self.assertRaises(GateError):native.Qbit(root)
+
+
 if __name__ == '__main__':
     unittest.main()
