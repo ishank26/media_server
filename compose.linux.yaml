@@ -75,7 +75,8 @@
       ],
       "environment": {
         "PUID": "${MEDIA_SERVER_UID}",
-        "PGID": "${MEDIA_SERVER_GID}"
+        "PGID": "${MEDIA_SERVER_GID}",
+        "UMASK": "077"
       },
       "memswap_limit": "768m",
       "cpus": 2

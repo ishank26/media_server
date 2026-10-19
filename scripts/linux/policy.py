@@ -105,6 +105,13 @@ class GateError(RuntimeError):
     """Messages must never contain credentials, response bodies, or raw IPs."""
 
 
+def live_capabilities(values):
+    """Docker inspect can spell the same NET_ADMIN capability with CAP_."""
+    require(values is None or isinstance(values,list) and all(isinstance(v,str) for v in values),
+            'Malformed live capabilities')
+    return {'NET_ADMIN' if v == 'CAP_NET_ADMIN' else v for v in values or []}
+
+
 def require(condition, message):
     if not condition:
         raise GateError(message)
@@ -230,6 +237,7 @@ def validate_compose(model, root=RUNTIME_ROOT, intel=None, intel_services=()):
         else:
             require(not service.get('tmpfs'), f'{name}: unexpected tmpfs')
         if name == 'qbittorrent':
+            require(service.get('environment', {}).get('UMASK') == '077', 'qBittorrent private umask required')
             require(service.get('network_mode') == 'service:gluetun'
                     and not service.get('networks') and not service.get('ports'),
                     'qBittorrent must share only the Gluetun namespace')

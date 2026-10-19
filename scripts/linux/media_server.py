@@ -37,7 +37,7 @@ import xml.etree.ElementTree as ET
 
 from policy import (GateError, GUARD_TAG, MOUNTS, NETWORKS, PORTS, PRIVACY_CHECKS,
                     PROJECT, QBIT_POLICY, RUNTIME_ROOT, MEMORY_MIB, CPU_MAX, policy_drift, require,
-                    storage_transition, validate_compose, validate_dns_environment)
+                    storage_transition, validate_compose, validate_dns_environment, live_capabilities)
 from apps import applications, sab_offline_preflight, arr_bootstrap
 import intel as intel_gpu
 
@@ -333,6 +333,9 @@ class Stack:
                     and item['HostConfig'].get('RestartPolicy', {}).get('Name') == 'no',
                     'VPN container image/restart drift')
             self.resource_contract(name, item['HostConfig'])
+            if name == 'qbittorrent':
+                require([e for e in item['Config'].get('Env', []) if e.startswith('UMASK=')] == ['UMASK=077'],
+                        'qBittorrent live private umask drift')
         item = self.inspect('gluetun')
         expected = model['services']['gluetun']['environment']
         actual = {}
@@ -354,7 +357,7 @@ class Stack:
                 and actual.get('HTTP_CONTROL_SERVER_AUTH_DEFAULT_ROLE', '{}') == '{}',
                 'Live VPN DNS/firewall/control policy drift')
         host = item['HostConfig']
-        require(not host.get('Privileged') and set(host.get('CapAdd') or []) == {'NET_ADMIN'}
+        require(not host.get('Privileged') and live_capabilities(host.get('CapAdd')) == {'NET_ADMIN'}
                 and host.get('Sysctls', {}).get('net.ipv6.conf.all.disable_ipv6') == '1'
                 and host.get('Sysctls', {}).get('net.ipv6.conf.default.disable_ipv6') == '1',
                 'Live VPN capability/IPv6 policy drift')
@@ -391,10 +394,12 @@ class Stack:
                     and not hc.get('Privileged') and not hc.get('PidMode')
                     and hc.get('IpcMode') in ('private', '') and not hc.get('VolumesFrom'),
                     f'{name}: live authority/restart drift')
-            require(set(hc.get('CapAdd') or []) == ({'NET_ADMIN'} if name == 'gluetun' else set()),
+            require(live_capabilities(hc.get('CapAdd')) == ({'NET_ADMIN'} if name == 'gluetun' else set()),
                     f'{name}: live capability drift')
             require(item['Config']['Image'] == model['services'][name]['image'],
                     f'{name}: live image reference drift')
+            if name == 'qbittorrent':
+                require([e for e in item['Config'].get('Env', []) if e.startswith('UMASK=')] == ['UMASK=077'], 'qBittorrent live private umask drift')
             mounts = item.get('Mounts', [])
             if name in {'jellyfin', 'plex'}:
                 mounts = intel_gpu.live_transcode_mounts(name, mounts)

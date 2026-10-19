@@ -526,3 +526,18 @@ Compose 2.38.2 uses [compose-go 2.7.1](https://github.com/docker/compose/blob/v2
 whose [bind boolean serialization](https://github.com/compose-spec/compose-go/blob/v2.7.1/types/types.go#L543)
 omits false values; the same boolean maps to the Engine's
 [CreateMountpoint option](https://github.com/docker/compose/blob/v2.38.2/pkg/compose/create.go#L1143).
+
+### Private qBittorrent config writes and Docker capability spelling
+
+The Linux qBittorrent environment now requires literal `UMASK=077`. The image's
+usual `022` mask rewrites its configuration as `0644`, which correctly fails this
+controller's private-file checks. After changing an existing stopped client,
+retain a private prestate and narrow only its verified regular config descriptor
+to `0600`; do not weaken `protected()` or reset its credential. Recreate only that
+client to apply the mask, then verify config `0600` survives a graceful stop/start
+and rerun the complete VPN outage/recovery gate. Other running applications need
+not be restarted for this correction.
+
+Docker inspect may report `CAP_NET_ADMIN` for Compose's `NET_ADMIN`. Live checks
+canonicalize only that exact equivalent spelling; additional capabilities,
+malformed values and all other containment drift remain rejected.

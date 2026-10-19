@@ -44,6 +44,13 @@ class ComposeTests(unittest.TestCase):
     def test_official_compose_effective_policy(self):
         validate_compose(self.model)
 
+    def test_private_qbit_umask_required(self):
+        for value in (None, '022', '0777'):
+            model=copy.deepcopy(self.model)
+            if value is None:model['services']['qbittorrent']['environment'].pop('UMASK')
+            else:model['services']['qbittorrent']['environment']['UMASK']=value
+            with self.subTest(value=value),self.assertRaises(GateError):validate_compose(model)
+
     def test_omitted_false_json_requires_explicit_source_and_present_bind(self):
         model = copy.deepcopy(self.model)
         for service in model['services'].values():
@@ -128,8 +135,13 @@ class ComposeTests(unittest.TestCase):
                                             'PidsLimit': 512, 'NanoCpus': CPU_MAX[name] * 10 ** 9}}
         stack.inspect = lambda name: objects[name]
         stack.vpn_contract()
+        objects['gluetun']['HostConfig']['CapAdd'] = ['CAP_NET_ADMIN']
+        stack.vpn_contract()
         baseline = copy.deepcopy(objects)
-        edits = [lambda o: o['gluetun']['Config']['Env'].append('FIREWALL_OUTBOUND_SUBNETS=192.168.0.0/16'),
+        edits = [lambda o: o['gluetun']['HostConfig'].update(CapAdd=['CAP_NET_ADMIN', 'CAP_SYS_ADMIN']),
+                 lambda o: o['qbittorrent']['Config']['Env'].append('UMASK=022'),
+                 lambda o: o['qbittorrent']['Config'].update(Env=[e for e in o['qbittorrent']['Config']['Env'] if not e.startswith('UMASK=')]),
+                 lambda o: o['gluetun']['Config']['Env'].append('FIREWALL_OUTBOUND_SUBNETS=192.168.0.0/16'),
                  lambda o: o['gluetun']['Config']['Env'].append('DNS_UPSTREAM_RESOLVER_TYPE=plain'),
                  lambda o: o['gluetun']['HostConfig']['Sysctls'].update({'net.ipv6.conf.all.disable_ipv6': '0'}),
                  lambda o: o['qbittorrent']['HostConfig'].update(Memory=1024 ** 4),
