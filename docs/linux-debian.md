@@ -549,3 +549,12 @@ name as well as legacy `SID`; an unrelated cookie or unsuccessful login remains
 rejected. This follows the pinned upstream
 [session-cookie implementation](https://github.com/qbittorrent/qBittorrent/blob/release-5.2.3/src/webui/webapplication.cpp)
 and avoids treating a valid new session as a bad password.
+
+
+The pinned BusyBox DNS probe can report a locally rejected UDP send as an exact
+`Operation not permitted` line plus the exact no-response timeout. This is kernel
+blocking, not a DNS answer. The gate accepts that precise explicit-resolver form
+only; answers, NXDOMAIN/SERVFAIL/REFUSED, mixed output, unexpected targets and other
+errors remain rejected. Live diagnosis recorded the VPN stopped before/after each
+query and private firewall counters before enabling this classifier. No caching,
+DNS forwarding, keep-nameserver or firewall policy was relaxed.

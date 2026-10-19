@@ -728,6 +728,18 @@ class ProbeParsingTests(unittest.TestCase):
         runner, _ = self.runner(1, b';; connection timed out; no servers could be reached\n\n')
         self.assertFalse(runner.dns('9.9.9.9'))
 
+    def test_exact_pinned_local_send_denial_without_any_response_is_blocked(self):
+        timeout=b';; connection timed out; no servers could be reached\n\n'
+        for resolver in ('1.1.1.1','9.9.9.9'):
+            error=("nslookup: write to '"+resolver+"': Operation not permitted\n").encode()
+            runner,_=self.runner(1,timeout,error)
+            self.assertFalse(runner.dns(resolver))
+        for output,error in [(timeout,b"nslookup: write to '9.9.9.9': Operation not permitted\n"),
+                (timeout,b"nslookup: write to '1.1.1.1': Operation not permitted\nextra\n"),
+                (b'Server: 1.1.1.1\n'+timeout,b"nslookup: write to '1.1.1.1': Operation not permitted\n")]:
+            runner,_=self.runner(1,output,error)
+            with self.assertRaises(GateError):runner.dns('1.1.1.1')
+
     def test_dns_error_response_unknown_and_mixed_timeout_never_blocked(self):
         for code, output, error in [
             (1, b"Server: 1.1.1.1\n** server can't find example.com: NXDOMAIN\n", b''),

@@ -755,18 +755,22 @@ class Privacy:
         require(resolver in {None, '1.1.1.1', '9.9.9.9'}, 'Unreviewed DNS probe target')
         # Invoke the pinned image's BusyBox implementation explicitly. It prints
         # Server/Address after ANY received packet, even a malformed/error reply.
-        # Only its exact no-response timeout, without other output, proves blocking.
+        # Accept only exact no-response output, optionally paired with the pinned
+        # BusyBox local-send EPERM for this explicit resolver. Error replies never
+        # prove blocking; a kernel-rejected send does not leave the namespace.
         args = ['busybox', 'nslookup', '-type=A', '-timeout=3', '-retry=1', 'example.com']
         if resolver:
             args.append(resolver)
         result = self.stack.execute('gluetun', *args, checked=False)
-        require(len(result.stdout) <= 16384 and not result.stderr,
-                'DNS probe output is unknown or includes an execution error')
+        require(len(result.stdout) <= 16384 and len(result.stderr) <= 512,
+                'DNS probe output is unknown or oversized')
         if result.returncode == 1:
-            require(result.stdout.strip() == b';; connection timed out; no servers could be reached',
+            denied = resolver is not None and result.stderr == (
+                "nslookup: write to '" + resolver + "': Operation not permitted\n").encode()
+            require((not result.stderr or denied) and result.stdout.strip() == b';; connection timed out; no servers could be reached',
                     'DNS response/error is not proof of blocked egress')
             return False
-        require(result.returncode == 0, 'DNS probe could not execute correctly')
+        require(result.returncode == 0 and not result.stderr, 'DNS probe could not execute correctly')
         try:
             text = result.stdout.decode('ascii')
             answers = re.findall(r'(?m)^Name:\s*example\.com\.?\s*\nAddress:\s*(\S+)\s*$', text)
