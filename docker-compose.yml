@@ -72,6 +72,14 @@ services:
     # digest before release promotion; do not replace this with an unconstrained latest tag.
     image: ghcr.io/vavallee/bindery:v1.31.0
     container_name: bindery
+    # Bindery's image is distroless nonroot (uid/gid 65532), but its config
+    # volume and /data/media/books belong to the media service identity at mode
+    # 0700, so the default user cannot create or open the SQLite database and
+    # bindery exits with "database parent directory /config is not writable".
+    # Run it as the owner of both paths rather than widening permissions. A
+    # crashed bindery also fails the controller's application-policy stage,
+    # which rolls the Arr apps back, so this blocks the gated start itself.
+    user: "${MEDIA_SERVER_UID}:${MEDIA_SERVER_GID}"
     environment:
       - BINDERY_PORT=8787
       - BINDERY_LOG_LEVEL=info
