@@ -70,7 +70,11 @@ services:
   bindery:
     # Version-pinned release candidate. Resolve and review the immutable multi-arch
     # digest before release promotion; do not replace this with an unconstrained latest tag.
-    image: ghcr.io/vavallee/bindery:v1.31.0
+    # Digest-pinned: the v1.46.0 tag resolved to this immutable amd64 digest.
+    # The value is split across lines with a YAML line continuation so the pin
+    # stays readable inside the 80-column limit.
+    image: "ghcr.io/vavallee/bindery:v1.46.0@sha256:\
+      5129bfd5e86641d9f836b7872d6d6dd3fb871c07f3cc3d035d4612a549243b36"
     container_name: bindery
     # Bindery's image is distroless nonroot (uid/gid 65532), but its config
     # volume and /data/media/books belong to the media service identity at mode

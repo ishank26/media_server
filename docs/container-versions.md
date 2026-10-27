@@ -37,6 +37,13 @@ This security gate currently requires immutable references for Gluetun and qBitt
 
 ## Image-pinning debt
 
-Bindery remains a versioned release candidate at `ghcr.io/vavallee/bindery:v1.31.0`, not `latest`. Before it is promoted beyond release-candidate use, resolve the reviewed immutable multi-architecture digest, add it to Compose and this table, then run the book end-to-end validation.
+Bindery is pinned at `ghcr.io/vavallee/bindery:v1.46.0@sha256:5129bfd5e86641d9f836b7872d6d6dd3fb871c07f3cc3d035d4612a549243b36`
+(amd64, resolved from the v1.46.0 tag on 2026-10-27). The move off the v1.31.0
+release candidate was required because v1.31 exposes no auto-grab or missing-book
+search setting over its API, so wanted books were never swept automatically. The
+upgrade was taken with a full config-volume backup
+(`~/.local/state/bindery-backup-20261027-004629`, SQLite integrity `ok`, schema 75,
+41 books / 3 indexers / 1 download client) and is accepted only after the library,
+indexers and client survived the schema migration and a grab still imports.
 
 The current floating `:latest` debt is SABnzbd, Jellyfin, Radarr, Sonarr, and Prowlarr. Homepage and Uptime Kuma use version tags without immutable digests. Those services are not part of the VPN privacy boundary, but each should be converted to a reviewed tag-plus-digest in a dedicated upgrade PR; do not silently treat `docker compose pull` as validation.
