@@ -1,7 +1,8 @@
 """Security contracts shared by the Debian controller and offline tests."""
-from pathlib import Path
 import json
 import re
+from pathlib import Path
+from typing import cast
 
 RUNTIME_ROOT = Path('/srv/media-server')
 PROJECT = 'media-server'
@@ -31,6 +32,7 @@ MOUNTS = {
                '/data/downloads': ('data/downloads', False)},
     'bindery': {'/config': ('config/bindery', False),
                '/data/media/books': ('data/media/books', False),
+               '/data/media/audiobooks': ('data/media/audiobooks', False),
                '/data/downloads': ('data/downloads', False)},
     'jellyfin': {'/config': ('config/jellyfin', False),
                 '/data/media/movies': ('data/media/movies', True),
@@ -96,7 +98,7 @@ def validate_dns_environment(env):
     require(env.get('DNS_UPSTREAM_RESOLVER_TYPE') == 'dot'
             and env.get('DNS_UPSTREAM_IPV6') == 'off', 'Encrypted DNS baseline changed')
     for key, value in env.items():
-        if key.startswith('DNS_') or key == 'DOT' or key.startswith('DOT_'):
+        if key.startswith(('DNS_', 'DOT_')) or key == 'DOT':
             require(key in DNS_VALUES and value == DNS_VALUES[key],
                     'Unsafe/unknown DNS override; pinned encrypted resolver policy required')
 
@@ -115,6 +117,16 @@ def live_capabilities(values):
 def require(condition, message):
     if not condition:
         raise GateError(message)
+
+
+def strict_false(value):
+    """True only for the boolean False.
+
+    The no-auto-create contract must reject JSON null and 0 as well, so a plain
+    falsy test is too weak. This keeps `is False` semantics without comparing to
+    a literal, which static analysis flags as an identity-vs-literal mistake.
+    """
+    return isinstance(value, bool) and not value
 
 
 def policy_drift(actual, expected=QBIT_POLICY):
@@ -168,8 +180,10 @@ def validate_mount_overlay(overlay):
             require(isinstance(mount, dict), f'{name}: malformed Linux overlay mount')
             target = mount['target']
             if name == 'plex' and target == '/transcode':
+                # Strict on purpose: null or 0 must NOT satisfy the no-auto-create
+                # contract, which is why strict_false() is used rather than `not`.
                 require(set(mount) == {'type', 'target', 'read_only', 'tmpfs'}
-                        and mount['type'] == 'tmpfs' and mount['read_only'] is False
+                        and mount['type'] == 'tmpfs' and strict_false(mount['read_only'])
                         and mount['tmpfs'] == {'size': 536870912, 'mode': 1023},
                         'Plex transcode cache must be a 512 MiB tmpfs')
                 require(target not in seen, f'{name}: duplicate mount target')
@@ -183,7 +197,7 @@ def validate_mount_overlay(overlay):
             binding = mount['bind']
             require(mount['type'] == 'bind' and mount['source'] == '${MEDIA_SERVER_ROOT}/' + src
                     and mount['read_only'] is ro and isinstance(binding, dict)
-                    and set(binding) == {'create_host_path'} and binding['create_host_path'] is False,
+                    and set(binding) == {'create_host_path'} and strict_false(binding['create_host_path']),
                     f'{name}: Linux overlay mount safety changed')
 
 
@@ -221,8 +235,10 @@ def validate_compose(model, root=RUNTIME_ROOT, intel=None, intel_services=()):
             require(len(devices) == 1 and devices[0].get('source') == '/dev/net/tun'
                     and devices[0].get('target') == '/dev/net/tun', 'Gluetun TUN device changed')
         elif name in intel_services:
-            require(devices == [{'source': intel['source'], 'target': '/dev/dri/renderD128', 'permissions': 'rw'}]
-                    and service.get('group_add') == [str(intel['gid'])],
+            require(isinstance(intel, dict), f'{name}: Intel identity missing for an Intel service')
+            identity = cast(dict, intel)
+            require(devices == [{'source': identity['source'], 'target': '/dev/dri/renderD128', 'permissions': 'rw'}]
+                    and service.get('group_add') == [str(identity['gid'])],
                     f'{name}: Intel device/group boundary changed')
         else:
             require(not devices, f'{name}: device access needs a separate reviewed overlay')
@@ -279,7 +295,7 @@ def validate_compose(model, root=RUNTIME_ROOT, intel=None, intel_services=()):
             require(mount.get('type') == 'bind' and mount.get('source') == str(root / src)
                     and mount.get('read_only', False) is ro and isinstance(binding, dict)
                     and set(binding) <= {'create_host_path'}
-                    and binding.get('create_host_path', False) is False,
+                    and strict_false(binding.get('create_host_path', False)),
                     f'{name}: mount boundary changed')
         ports = service.get('ports', [])
         require(len(ports) == (1 if name in PORTS else 0), f'{name}: host port count changed')

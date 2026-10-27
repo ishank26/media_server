@@ -151,6 +151,15 @@
         },
         {
           "type": "bind",
+          "source": "${MEDIA_SERVER_ROOT}/data/media/audiobooks",
+          "target": "/data/media/audiobooks",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
           "source": "${MEDIA_SERVER_ROOT}/data/downloads",
           "target": "/data/downloads",
           "read_only": false,

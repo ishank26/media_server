@@ -84,13 +84,18 @@ services:
       - BINDERY_PORT=8787
       - BINDERY_LOG_LEVEL=info
       - BINDERY_LIBRARY_DIR=/data/media/books
+      - BINDERY_AUDIOBOOK_DIR=/data/media/audiobooks
       - BINDERY_DOWNLOAD_DIR=/data/downloads
+      - BINDERY_AUDIOBOOK_DOWNLOAD_DIR=/data/downloads
       - BINDERY_TELEMETRY_DISABLED=true
     volumes:
       # Bindery uses SQLite; keep its config/database on Docker's Linux filesystem
       # so Windows bind-mount locking cannot discard WAL-backed changes on restart.
       - bindery_config:/config
       - ${MEDIA_SERVER_ROOT}/data/media/books:/data/media/books
+      # Ebooks and audiobooks keep separate roots: each title holds one of
+      # each, with its own search, grab and import pipeline.
+      - ${MEDIA_SERVER_ROOT}/data/media/audiobooks:/data/media/audiobooks
       - ${MEDIA_SERVER_ROOT}/data/downloads:/data/downloads
     ports:
       - ${APP_BIND_IP}:8787:8787
