@@ -658,6 +658,10 @@ class ScenarioPrivacy(native.Privacy):
     def dns(self, resolver=None):
         if self.scenario == 'missing_dns_tool':
             raise GateError('Probe unavailable')
+        if self.scenario in ('slow_dns', 'dead_dns') and self.vpn == 'running' and not self.transitions:
+            self.dns_tries = getattr(self, 'dns_tries', 0) + 1
+            if self.scenario == 'dead_dns' or self.dns_tries <= 2:
+                return False
         return self.vpn == 'running' or self.scenario == 'dns_leak'
 
 
@@ -697,6 +701,15 @@ class PrivacyTests(unittest.TestCase):
                     self.assertEqual(runner.transitions[-1], 'running')
                 else:
                     self.assertEqual(runner.transitions, [])
+
+    def test_slow_dns_preflight_is_retried(self):
+        passed, runner, evidence = self.scenario('slow_dns')
+        self.assertTrue(passed and evidence['passed'])
+
+    def test_dead_dns_preflight_never_passes_or_cuts_vpn(self):
+        passed, runner, evidence = self.scenario('dead_dns')
+        self.assertFalse(passed or evidence['passed'])
+        self.assertFalse(runner.results['DNS_HEALTHY_PREFLIGHT'])
 
     def test_slow_vpn_recovery_is_retried(self):
         passed, runner, evidence = self.scenario('slow_recovery')

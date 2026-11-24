@@ -765,6 +765,13 @@ class Privacy:
         if value is None:
             return decode_json(result.stdout).get('status')
 
+    def eventually(self, probe, timeout=60):
+        try:
+            self.stack.wait(probe, timeout=timeout)
+            return True
+        except GateError:
+            return False
+
     def public_ip(self):
         result = self.curl('https://api.ipify.org')
         require(result.returncode == 0, 'VPN public-IP lookup failed')
@@ -862,8 +869,12 @@ class Privacy:
             self.check('VPN_IP_RESOLVES', True)
             self.check('VPN_IP_DIFFERS_FROM_HOST', host != vpn)
             require(self.status() == 'running', 'VPN not running before outage test')
-            self.check('TCP_HEALTHY_PREFLIGHT', self.tcp())
-            self.check('DNS_HEALTHY_PREFLIGHT', self.dns() and all(self.dns(resolver) for resolver in ('1.1.1.1', '9.9.9.9')))
+            # Preflights prove the tunnel works before the outage test. A slow WireGuard
+            # server can miss one 3 s probe, so retry the healthy side for up to 60 s.
+            # The blocked-side (kill-switch) probes below are never retried into a pass.
+            self.check('TCP_HEALTHY_PREFLIGHT', self.eventually(self.tcp))
+            self.check('DNS_HEALTHY_PREFLIGHT', self.eventually(
+                lambda: self.dns() and all(self.dns(resolver) for resolver in ('1.1.1.1', '9.9.9.9'))))
             # Set the cleanup flag BEFORE the request: a timeout can occur after PUT succeeded.
             stopped = True
             self.status('stopped')
