@@ -665,6 +665,40 @@ class ScenarioPrivacy(native.Privacy):
         return self.vpn == 'running' or self.scenario == 'dns_leak'
 
 
+class StorageSourceTests(unittest.TestCase):
+    def sysfs(self, removable='0', uuid='CRYPT-LUKS2-abc-root', slaves=('nvme0n1p2',)):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / 'nvme0n1').mkdir()
+        (root / 'nvme0n1/removable').write_text(removable + '\n')
+        (root / 'dm-0/dm').mkdir(parents=True)
+        (root / 'dm-0/dm/uuid').write_text(uuid + '\n')
+        (root / 'dm-0/slaves').mkdir()
+        for slave in slaves:
+            (root / 'dm-0/slaves' / slave).mkdir()
+        return root
+
+    def check(self, source, **kwargs):
+        with patch.object(native.os.path, 'realpath', return_value='/dev/dm-0'):
+            return native.internal_nvme_source(source, self.sysfs(**kwargs))
+
+    def test_accepts_direct_and_luks_internal_nvme(self):
+        self.assertTrue(self.check('/dev/nvme0n1p2'))
+        self.assertTrue(self.check('/dev/nvme0n1p2[/@]'))
+        self.assertTrue(self.check('/dev/mapper/root[/@]'))
+        self.assertTrue(self.check('/dev/mapper/root'))
+
+    def test_rejects_usb_lvm_removable_and_multi_device(self):
+        self.assertFalse(self.check('/dev/sda1'))
+        self.assertFalse(self.check('/dev/mapper/root', uuid='LVM-abc'))
+        self.assertFalse(self.check('/dev/mapper/root', slaves=('sda1',)))
+        self.assertFalse(self.check('/dev/mapper/root', slaves=('nvme0n1p2', 'nvme0n1p3')))
+        self.assertFalse(self.check('/dev/mapper/root', removable='1'))
+        self.assertFalse(self.check('/dev/nvme0n1p2', removable='1'))
+        self.assertFalse(self.check('//nas/share'))
+
+
 class PrivacyTests(unittest.TestCase):
     def scenario(self, scenario):
         tmp = tempfile.TemporaryDirectory()

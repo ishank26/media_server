@@ -461,6 +461,41 @@ class Stack:
                     intel_gpu.plex_capabilities(self)
 
 
+SYSFS_BLOCK = Path('/sys/block')
+NVME_PARTITION = re.compile(r'nvme[0-9]+n[0-9]+p[0-9]+')
+
+
+def internal_nvme_source(source, sysfs=None):
+    """True when a findmnt SOURCE is an internal NVMe partition, directly or through
+    exactly one LUKS (dm-crypt) mapping. Omarchy installs encrypted btrfs, which
+    findmnt reports as /dev/mapper/root[/@]."""
+    sysfs = sysfs or SYSFS_BLOCK
+    device = re.sub(r'\[[^\]]*\]$', '', source)  # drop a btrfs [/subvolume] suffix
+    def internal(partition):
+        if not NVME_PARTITION.fullmatch(partition):
+            return False
+        disk = re.sub(r'p[0-9]+$', '', partition)
+        try:
+            return (sysfs / disk / 'removable').read_text().strip() == '0'
+        except OSError:
+            return False
+    match = re.fullmatch(r'/dev/(nvme[0-9]+n[0-9]+p[0-9]+)', device)
+    if match:
+        return internal(match[1])
+    match = re.fullmatch(r'/dev/mapper/([A-Za-z0-9_.-]+)', device)
+    if not match:
+        return False
+    try:
+        dm = Path(os.path.realpath(device)).name
+        if not re.fullmatch(r'dm-[0-9]+', dm):
+            return False
+        uuid = (sysfs / dm / 'dm/uuid').read_text().strip()
+        slaves = [entry.name for entry in (sysfs / dm / 'slaves').iterdir()]
+    except OSError:
+        return False
+    return uuid.startswith('CRYPT-LUKS') and len(slaves) == 1 and internal(slaves[0])
+
+
 def validate_storage(root, minimum_gib, require_free=True):
     protected(root, directory=True)
     root_device = root.stat().st_dev
@@ -475,7 +510,7 @@ def validate_storage(root, minimum_gib, require_free=True):
         result = decode_json(command(['findmnt', '--json', '--target', str(path),
                                       '--output', 'SOURCE,FSTYPE,OPTIONS']).stdout)
         fs = result.get('filesystems', [])
-        require(len(fs) == 1 and re.fullmatch(r'/dev/nvme[0-9]+n[0-9]+p[0-9]+', fs[0]['source'])
+        require(len(fs) == 1 and internal_nvme_source(fs[0]['source'])
                 and fs[0]['fstype'] in {'ext4', 'xfs', 'btrfs'}
                 and 'rw' in fs[0]['options'].split(','),
                 'Runtime must use a writable native filesystem on internal NVMe; storage migration requires review')
