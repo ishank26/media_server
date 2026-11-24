@@ -329,12 +329,44 @@ class LocalTests(unittest.TestCase):
         with patch.object(native, 'RUNTIME_ROOT', self.root):
             native.load_env(self.env_file())
             for old, new in [('APP_BIND_IP=127.0.0.1', 'APP_BIND_IP=0.0.0.0'),
-                             ('MINIMUM_FREE_GIB=200', 'MINIMUM_FREE_GIB=1'),
+                             ('MINIMUM_FREE_GIB=100', 'MINIMUM_FREE_GIB=1'),
                              ('VPN_PORT_FORWARDING=off', 'VPN_PORT_FORWARDING=on'),
                              ('TZ=America/New_York', 'TZ=$(touch /tmp/must-not-exist)'),
                              ('SERVER_COUNTRIES=', 'SERVER_COUNTRIES=\nTZ=UTC')]:
                 with self.subTest(setting=old), self.assertRaises(GateError):
                     native.load_env(self.env_file({old: new}))
+
+    def test_disabled_services_optional_and_bounded(self):
+        with patch.object(native, 'RUNTIME_ROOT', self.root):
+            self.assertEqual(native.load_env(self.env_file())['DISABLED_SERVICES'], '')
+            env = native.load_env(self.env_file({'TZ=America/New_York': 'TZ=America/New_York\nDISABLED_SERVICES=plex,seerr-plex'}))
+            self.assertEqual(native.disabled_services(env), {'plex', 'seerr-plex'})
+            for value in ('jellyfin', 'gluetun', 'plex,plex', 'qbittorrent,plex'):
+                with self.subTest(value=value), self.assertRaises(GateError):
+                    native.load_env(self.env_file({'TZ=America/New_York': f'TZ=America/New_York\nDISABLED_SERVICES={value}'}))
+
+    def test_disabled_services_skip_plex_application_checks(self):
+        import apps
+        stack = SimpleNamespace(root=self.root, env={'MINIMUM_FREE_GIB': '100', 'DISABLED_SERVICES': 'plex,seerr-plex'})
+        seen = []
+        class FakeApi:
+            def __init__(self, base, headers=None): self.base = base
+            def request(self, path, structured=True, **_):
+                seen.append(self.base + path)
+                return (200, b'{}')
+        with patch.object(apps, 'sab_policy'), patch.object(apps, 'arr_policy'), \
+                patch.object(apps, 'plex_policy') as plex:
+            result = apps.applications(stack, FakeApi, lambda path: None)
+        plex.assert_not_called()
+        self.assertEqual(result['plex'], {'local_policy': 'disabled'})
+        self.assertEqual(seen, ['http://127.0.0.1:8096/health', 'http://127.0.0.1:5055/api/v1/settings/public'])
+
+    def test_containment_rejects_running_disabled_service(self):
+        stack = SimpleNamespace(env={'DISABLED_SERVICES': 'plex'}, model={'services': {}},
+                                hardware=lambda: None,
+                                inspect=lambda name, required=True: {'State': {'Running': True}})
+        with self.assertRaisesRegex(GateError, 'plex: disabled service is running'):
+            native.Stack.containment(stack)
 
     def test_group_readable_secret_and_symlink_rejected(self):
         path = self.env_file()

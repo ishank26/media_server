@@ -351,10 +351,13 @@ def plex_policy(root, api_factory, protect):
 def applications(stack, api_factory, protect):
     sab_policy(stack.root, int(stack.env['MINIMUM_FREE_GIB']), api_factory, protect)
     arr_policy(stack.root, api_factory, protect)
-    plex = plex_policy(stack.root, api_factory, protect)
+    disabled = frozenset(name for name in stack.env.get('DISABLED_SERVICES', '').split(',') if name)
+    plex = {'local_policy': 'disabled'} if 'plex' in disabled else plex_policy(stack.root, api_factory, protect)
     for service, port, path in [('jellyfin', 8096, '/health'),
                                ('seerr', 5055, '/api/v1/settings/public'),
                                ('seerr-plex', 5056, '/api/v1/settings/public')]:
+        if service in disabled:
+            continue
         status, _ = api_factory(f'http://127.0.0.1:{port}').request(path, structured=False)
         require(status == 200, f'{service}: HTTP readiness unavailable')
     return {'sab_arr_policy': 'verified', 'plex': plex,

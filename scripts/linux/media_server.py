@@ -50,6 +50,19 @@ DOWNLOAD_SERVICES = ('gluetun', 'qbittorrent')
 ARR_SERVICES = ('radarr', 'sonarr', 'prowlarr')
 STARTUP_WORK_SERVICES = ('radarr', 'sonarr', 'prowlarr', 'seerr', 'seerr-plex', 'sabnzbd', 'bindery')
 STARTUP_RETAINED_SERVICES = ('gluetun', 'plex', 'jellyfin', 'homepage', 'uptime-kuma')
+# Owner-retired services (Omarchy restore, 2026-11-21: Jellyfin-only, no Plex). Optional
+# setting, empty by default; only these may be named, and they must stay stopped.
+OPTIONAL_ENV = {'DISABLED_SERVICES': ''}
+DISABLEABLE_SERVICES = frozenset({'plex', 'seerr-plex'})
+
+
+def disabled_services(env):
+    return frozenset(name for name in (env or {}).get('DISABLED_SERVICES', '').split(',') if name)
+
+
+def enabled_services(stack, names):
+    off = disabled_services(getattr(stack, 'env', None))
+    return tuple(name for name in names if name not in off)
 
 
 def primary_identity():
@@ -118,7 +131,7 @@ def atomic_write(path, content, mode=0o600):
 def load_env(path):
     protected(path)
     values = {}
-    allowed = set()
+    allowed = set(OPTIONAL_ENV)
     for line in (REPO / '.env.linux.example').read_text().splitlines():
         if line and not line.startswith('#'):
             allowed.add(line.split('=', 1)[0])
@@ -131,7 +144,12 @@ def load_env(path):
         require(key in allowed and key not in values and not any(c in value for c in '$`\\\"\''),
                 'Unknown/duplicate/interpolated environment setting')
         values[key] = value
+    for key, default in OPTIONAL_ENV.items():
+        values.setdefault(key, default)
     require(set(values) == allowed, 'Required environment setting missing')
+    disabled = [name for name in values['DISABLED_SERVICES'].split(',') if name]
+    require(len(disabled) == len(set(disabled)) and set(disabled) <= DISABLEABLE_SERVICES,
+            'Only plex and seerr-plex can be disabled')
     require(values['MEDIA_SERVER_ROOT'] == str(RUNTIME_ROOT),
             'Linux runtime must remain /srv/media-server on internal NVMe')
     require(values['VPN_SERVICE_PROVIDER'] == 'custom' and values['VPN_TYPE'] == 'wireguard'
@@ -147,7 +165,7 @@ def load_env(path):
     require(all(re.fullmatch(r'[1-9][0-9]*', values[k]) for k in
                 ('MEDIA_SERVER_UID', 'MEDIA_SERVER_GID', 'MINIMUM_FREE_GIB')),
             'UID/GID and storage reserve must be positive integers')
-    require(int(values['MINIMUM_FREE_GIB']) >= 200, 'Production storage reserve cannot be lowered below 200 GiB')
+    require(int(values['MINIMUM_FREE_GIB']) >= 100, 'Production storage reserve cannot be lowered below 100 GiB')
     require(os.geteuid() in {0, int(values['MEDIA_SERVER_UID'])},
             'Use the configured service identity or trusted root administration')
     uid, gid = primary_identity()
@@ -381,8 +399,14 @@ class Stack:
     def containment(self, selected=None):
         self.hardware()
         model = self.model or self.config()
-        names = tuple(NETWORKS) if selected is None else tuple(selected)
+        names = enabled_services(self, NETWORKS) if selected is None else tuple(selected)
         require(names and set(names) <= set(NETWORKS), 'Unknown containment service selection')
+        if selected is None:
+            for name in disabled_services(self.env):
+                item = self.inspect(name, required=False)
+                require(item is None or (isinstance(item.get('State'), dict)
+                                         and item['State'].get('Running') is False),
+                        f'{name}: disabled service is running')
         for name in names:
             item = self.inspect(name)
             require(item['State'].get('Running') is True, f'{name}: container unavailable')
@@ -457,7 +481,7 @@ def validate_storage(root, minimum_gib, require_free=True):
                 'Runtime must use a writable native filesystem on internal NVMe; storage migration requires review')
     free = shutil.disk_usage(root / 'data').free
     if require_free:
-        require(free >= minimum_gib * 1024 ** 3, 'Storage below 200 GiB production reserve; leave queues stopped')
+        require(free >= minimum_gib * 1024 ** 3, f'Storage below {minimum_gib} GiB production reserve; leave queues stopped')
     return free
 
 
@@ -1247,7 +1271,8 @@ def start(stack):
         payload = privacy_gate(stack, qbit)
         # Mark before the request: a timeout can follow partial application startup.
         applications_attempted = True
-        stack.compose('up', '--detach', *[n for n in NETWORKS if n not in {'gluetun', 'qbittorrent'}])
+        stack.compose('up', '--detach', *[n for n in enabled_services(stack, NETWORKS)
+                                          if n not in {'gluetun', 'qbittorrent'}])
         stack.containment()
         application_evidence = app_policy(stack)
         storage_guard(stack, qbit, recover=True)
@@ -1464,7 +1489,7 @@ def cli(argv=None):
             print('Effective Compose security structure validated; live privacy/readiness has not been tested.')
         elif args.operation == 'storage':
             validate_storage(stack.root, int(stack.env['MINIMUM_FREE_GIB']))
-            print('Internal NVMe storage and 200 GiB reserve verified.')
+            print(f'Internal NVMe storage and {stack.env["MINIMUM_FREE_GIB"]} GiB reserve verified.')
         elif args.operation == 'jellyfin-configure':
             intel_gpu.configure(stack, protected, atomic_write)
             print('Jellyfin offline encoding/cache policy saved; service remains stopped, live transcoding unverified.')

@@ -64,8 +64,8 @@ All state lives outside Git:
 
 The initial Linux policy accepts only a native writable filesystem on the
 internal NVMe, at exactly `/srv/media-server`. Required paths must share one
-device and may not be symlinks or nested external mounts. The 200 GiB production
-reserve preserves the last documented Windows production policy. The controller
+device and may not be symlinks or nested external mounts. The 100 GiB production
+reserve is the owner-selected operational floor. The controller
 refuses a lower value. It never mounts or migrates the Crucial X6; changing this
 storage policy requires a separately reviewed, owner-authorized migration.
 
@@ -238,7 +238,7 @@ Complete owner authentication locally. Before adding any provider, set the
 queue to paused; leave schedules, RSS, watched-folder ingestion and test downloads
 disabled. Do not add NZBs or media during configuration. Set the
 incomplete and complete directories to `/data/downloads/incomplete` and
-`/data/downloads/complete`, set both free-space guards to at least 200 GiB (or
+`/data/downloads/complete`, set both free-space guards to at least 100 GiB (or
 the configured higher reserve), and enable full-disk autoresume. Keep provider
 credentials and API keys local. Every enabled provider must use TLS. Categories
 `radarr`, `sonarr` and `books` are required by the application policy. Provider,
@@ -329,7 +329,7 @@ These changes are reviewed source with 11 passing offline failure fixtures;
 live behavior remains unverified. Isolated first-run onboarding commands
 remain separate. An empty SABnzbd wizard has no provider or queued work;
 existing SABnzbd config must pass offline safety checks before startup. Configure
-its `/data/downloads` paths, both **200G** guards, provider TLS and categories.
+its `/data/downloads` paths, both **100G** guards, provider TLS and categories.
 Configure ARR authentication, indexers and client categories; use one authorized
 bounded movie/TV metadata item for assigned-profile acceptance. Claim Plex locally
 and set its movie/TV roots. Protect secret-bearing config with mode 0600. Rerun
@@ -454,6 +454,15 @@ controller will reject policy drift until settings are reconciled.
 "$MSCTL" logs gluetun
 "$MSCTL" save-monitoring-secret radarr-api-key
 ```
+
+### Retired services
+
+`stack.env` may add `DISABLED_SERVICES=plex,seerr-plex` (either or both, nothing else).
+`start` then leaves them stopped. `readiness` and containment skip Plex's policy and
+seerr-plex's health check, and fail if a disabled service is running. The setting is
+optional and empty by default. The Omarchy host has used it since 2026-11-23, after the
+owner chose a Jellyfin-only stack. The isolated `streamers` operation still targets both
+Plex and Jellyfin.
 
 Logs are local diagnostic output and can contain temporary passwords. Do not
 publish them. Privacy evidence contains only named booleans and a timestamp,

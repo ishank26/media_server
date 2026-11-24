@@ -117,7 +117,7 @@ Completed Download Folder: /data/downloads/complete
 
 SABnzbd, Radarr, Sonarr, and Bindery all see the same `/data/downloads` path in this repository. Do not add Remote Path Mappings for this Docker deployment.
 
-Native Debian requires **at least 200 GiB** (or the configured higher reserve)
+Native Debian requires **at least 100 GiB** (or the configured higher reserve)
 for both the incomplete and complete free-space guards. The legacy Windows
 deployment uses a 10 GiB guard. Enable full-disk auto-resume; a guard-triggered
 queue can recover after sufficient capacity is restored. Large downloads can
