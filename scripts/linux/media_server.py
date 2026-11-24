@@ -882,7 +882,11 @@ class Privacy:
                 try:
                     self.status('running')
                     self.stack.wait(lambda: self.status() == 'running' and self.stack.healthy(), timeout=120)
-                    self.check('VPN_RECOVERY_SUCCEEDS', host is not None and self.public_ip() != host)
+                    # Docker's health flag lags the tunnel, and some WireGuard servers need a
+                    # restart or two to come back. A single lookup made the gate flaky, so retry
+                    # until the VPN answers again. It must still differ from the host IP.
+                    self.stack.wait(lambda: host is not None and self.public_ip() != host, timeout=120)
+                    self.check('VPN_RECOVERY_SUCCEEDS', True)
                 except (GateError, ValueError, OSError):
                     self.results['VPN_RECOVERY_SUCCEEDS'] = False
             payload = {'passed': all(self.results.values()), 'timestamp_utc': now(),

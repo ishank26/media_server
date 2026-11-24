@@ -608,8 +608,14 @@ class FakeStack:
         return SimpleNamespace(returncode=0, stdout=payload)
 
     def wait(self, test, timeout=120):
-        if not test():
-            raise GateError('Simulated timeout')
+        # Mirrors Stack.wait: GateError and False both mean "not yet", bounded retries.
+        for _ in range(5):
+            try:
+                if test():
+                    return
+            except GateError:
+                pass
+        raise GateError('Simulated timeout')
 
     def stop_qbit(self):
         self.stop_count += 1
@@ -636,6 +642,12 @@ class ScenarioPrivacy(native.Privacy):
         return self.vpn
 
     def public_ip(self):
+        if self.scenario == 'slow_recovery' and self.transitions[-2:] == ['stopped', 'running']:
+            self.slow_lookups = getattr(self, 'slow_lookups', 0) + 1
+            if self.slow_lookups <= 2:
+                raise GateError('VPN public-IP lookup failed')
+        if self.scenario == 'recovery_host_ip' and self.transitions[-2:] == ['stopped', 'running']:
+            return native.ipaddress.ip_address('9.9.9.9')
         return native.ipaddress.ip_address('8.8.8.8')
 
     def tcp(self, ipv6=False):
@@ -685,6 +697,16 @@ class PrivacyTests(unittest.TestCase):
                     self.assertEqual(runner.transitions[-1], 'running')
                 else:
                     self.assertEqual(runner.transitions, [])
+
+    def test_slow_vpn_recovery_is_retried(self):
+        passed, runner, evidence = self.scenario('slow_recovery')
+        self.assertTrue(passed and evidence['passed'])
+        self.assertEqual(runner.slow_lookups, 3)
+
+    def test_recovery_on_host_ip_never_passes(self):
+        passed, runner, evidence = self.scenario('recovery_host_ip')
+        self.assertFalse(passed or evidence['passed'])
+        self.assertFalse(runner.results['VPN_RECOVERY_SUCCEEDS'])
 
     def test_response_loss_after_stop_still_restores(self):
         passed, runner, evidence = self.scenario('lost_stop_response')
