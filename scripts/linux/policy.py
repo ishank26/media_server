@@ -237,7 +237,9 @@ def validate_compose(model, root=RUNTIME_ROOT, intel=None, intel_services=()):
         elif name in intel_services:
             require(isinstance(intel, dict), f'{name}: Intel identity missing for an Intel service')
             identity = cast(dict, intel)
-            require(devices == [{'source': identity['source'], 'target': '/dev/dri/renderD128', 'permissions': 'rw'}]
+            require(devices == [{'source': identity['source'],
+                                'target': identity.get('path') or '/dev/dri/renderD128',
+                                'permissions': 'rw'}]
                     and service.get('group_add') == [str(identity['gid'])],
                     f'{name}: Intel device/group boundary changed')
         else:

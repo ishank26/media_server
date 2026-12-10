@@ -278,10 +278,15 @@ class Stack:
             ('jellyfin', 'JELLYFIN_INTEL_ACCELERATION'), ('plex', 'PLEX_INTEL_ACCELERATION'))
             if self.env[key] == 'on'}
         if self.intel_services:
-            self.intel = intel_gpu.inspect_device(self.env['INTEL_PCI'], self.env['INTEL_RENDER_GID'])
+            self.intel = intel_gpu.inspect_device(self.env['INTEL_PCI'], self.env['INTEL_RENDER_GID'],
+                                                  self.env['INTEL_RENDER_NODE'])
             for name in self.intel_services:
                 intel_gpu.validate_overlay(REPO / f'compose.{name}-intel.yaml', name)
         return self.intel
+
+    def render_node(self):
+        """Container-side Intel render node for the current verified identity."""
+        return intel_gpu.node_path(self.intel)
 
     def compose(self, *args, **kwargs):
         files = ['-f', str(REPO / 'docker-compose.yml'), '-f', str(REPO / 'compose.linux.yaml')]
@@ -301,10 +306,18 @@ class Stack:
         validate_compose(self.model, self.root, self.intel, self.intel_services)
         return self.model
 
-    def inspect(self, name, required=True):
+    def inspect(self, name):
+        """One managed container; a missing container is a gate failure."""
+        item = self.inspect_optional(name)
+        if item is None:
+            raise GateError(f'{name}: expected one managed container')
+        return item
+
+    def inspect_optional(self, name):
+        """One managed container, or None when it does not exist yet."""
         result = self.compose('ps', '--all', '--quiet', name)
         ids = result.stdout.decode().split()
-        if not ids and not required:
+        if not ids:
             return None
         require(len(ids) == 1 and re.fullmatch(r'[a-f0-9]{12,64}', ids[0]) is not None,
                 f'{name}: expected one managed container')
@@ -392,7 +405,7 @@ class Stack:
 
     def stop_qbit(self):
         result = self.compose('stop', '--timeout', '20', 'qbittorrent', checked=False)
-        item = self.inspect('qbittorrent', required=False)
+        item = self.inspect_optional('qbittorrent')
         require(result.returncode == 0 and (not item or not item['State'].get('Running')),
                 'CRITICAL: qBittorrent shutdown could not be proven; stop it through trusted administration')
 
@@ -403,7 +416,7 @@ class Stack:
         require(names and set(names) <= set(NETWORKS), 'Unknown containment service selection')
         if selected is None:
             for name in disabled_services(self.env):
-                item = self.inspect(name, required=False)
+                item = self.inspect_optional(name)
                 require(item is None or (isinstance(item.get('State'), dict)
                                          and item['State'].get('Running') is False),
                         f'{name}: disabled service is running')
@@ -452,8 +465,11 @@ class Stack:
                 stats = self.execute(name, 'stat', '-f', '-c', '%T:%b:%S', '/transcode').stdout.strip()
                 intel_gpu.cache_statistics(stats, name)
             if name in self.intel_services:
-                metadata = self.execute(name, 'stat', '-Lc', '%t:%T:%g:%u:%a', intel_gpu.CONTAINER_NODE).stdout.strip()
-                require(metadata == f"{self.intel['major']:x}:{self.intel['minor']:x}:{self.intel['gid']}:0:660".encode(),
+                intel = self.intel
+                if intel is None:
+                    raise GateError(f'{name}: Intel identity unavailable for an Intel service')
+                metadata = self.execute(name, 'stat', '-Lc', '%t:%T:%g:%u:%a', intel_gpu.node_path(intel)).stdout.strip()
+                require(metadata == f"{intel['major']:x}:{intel['minor']:x}:{intel['gid']}:0:660".encode(),
                         f'{name}: container render device identity/ownership drift')
                 if name == 'jellyfin':
                     intel_gpu.capabilities(self)
@@ -741,7 +757,8 @@ def offline_harden(root):
     path = root / 'config/qbittorrent/qBittorrent/qBittorrent.conf'
     protected(path)
     parser = configparser.ConfigParser(interpolation=None, strict=True)
-    parser.optionxform = str
+    # Preserve qBittorrent's mixed-case INI keys verbatim.
+    parser.optionxform = lambda optionstr: optionstr
     parser.read_string(path.read_text())
     policy = {
         'BitTorrent': {'Session\\Interface': 'tun0', 'Session\\InterfaceName': 'tun0'},
@@ -862,7 +879,8 @@ class Privacy:
         result = self.stack.execute('qbittorrent', *args, data=b'', checked=False)
         require(len(result.stdout) <= 256, 'TCP probe metadata oversized')
         match = re.fullmatch(rb'connections=([0-9]+)\nconnect_seconds=([0-9]+\.[0-9]+)\nremote=([0-9a-fA-F:.]*)\n', result.stdout)
-        require(match is not None, 'TCP probe metadata unavailable or invalid')
+        if match is None:
+            raise GateError('TCP probe metadata unavailable or invalid')
         connections, seconds, remote = int(match[1]), float(match[2]), match[3].decode('ascii')
         if result.returncode == 0:
             require(connections == 1 and seconds > 0 and remote == target,
@@ -951,14 +969,15 @@ def privacy_gate(stack, qbit):
 
 
 def app_policy(stack):
-    intel_gpu.encoding_check(stack.root, 'jellyfin' in stack.intel_services, protected)
+    intel_gpu.encoding_check(stack.root, 'jellyfin' in stack.intel_services, protected,
+                             device=stack.render_node())
     return applications(stack, Api, protected)
 
 
 def service_stop_states(stack, services):
     states = {}
     for name in services:
-        item = stack.inspect(name, required=False)
+        item = stack.inspect_optional(name)
         if item is None:
             states[name] = 'absent'
             continue
@@ -972,7 +991,7 @@ def service_stop_states(stack, services):
 
 def streamers_running(stack):
     for name in STREAMER_SERVICES:
-        item = stack.inspect(name, required=False)
+        item = stack.inspect_optional(name)
         if item is None or not isinstance(item.get('State'), dict) or item['State'].get('Running') is not True:
             return False
     return True
@@ -982,7 +1001,7 @@ def start_streamers(stack):
     model = stack.config()
     validate_storage(stack.root, int(stack.env['MINIMUM_FREE_GIB']))
     intel_gpu.encoding_check(stack.root, 'jellyfin' in stack.intel_services,
-                             protected, allow_empty=True)
+                             protected, allow_empty=True, device=stack.render_node())
     for name in STREAMER_SERVICES:
         service = model['services'][name]
         require(not service.get('depends_on') and not service.get('network_mode'),
@@ -1018,7 +1037,7 @@ def service_snapshots(stack, services):
     """Bounded identity/state comparison; never capture config or application secrets."""
     result = {}
     for name in services:
-        item = stack.inspect(name, required=False)
+        item = stack.inspect_optional(name)
         if item is None:
             result[name] = None
             continue
@@ -1069,7 +1088,7 @@ def start_sab_onboarding(stack):
     try:
         stack.compose('up', '--detach', '--no-deps', 'sabnzbd', timeout=300)
         def running():
-            item = stack.inspect('sabnzbd', required=False)
+            item = stack.inspect_optional('sabnzbd')
             return (isinstance(item, dict) and isinstance(item.get('State'), dict)
                     and item['State'].get('Running') is True)
         stack.wait(running, timeout=180)
@@ -1128,7 +1147,7 @@ def start_seerr_plex_onboarding(stack):
         stack.compose('up', '--detach', '--no-deps', target, timeout=300)
 
         def running():
-            item = stack.inspect(target, required=False)
+            item = stack.inspect_optional(target)
             return (isinstance(item, dict) and isinstance(item.get('State'), dict)
                     and item['State'].get('Running') is True)
 
@@ -1157,7 +1176,7 @@ def start_seerr_plex_onboarding(stack):
 
 def arr_running(stack):
     for name in ARR_SERVICES:
-        item = stack.inspect(name, required=False)
+        item = stack.inspect_optional(name)
         if item is None or not isinstance(item.get('State'), dict) or item['State'].get('Running') is not True:
             return False
     return True
@@ -1279,13 +1298,13 @@ def cleanup_failed_application_start(stack):
             failed = True
     for name in STARTUP_RETAINED_SERVICES:
         try:
-            item = stack.inspect(name, required=False)
+            item = stack.inspect_optional(name)
             if item is None:
                 service_stop_states(stack, (name,))
                 continue
-            state = item.get('State') if type(item) is dict else None
-            require(type(state) is dict and type(state.get('Running')) is bool,
-                    'Startup retained service state unknown')
+            state = item.get('State')
+            if not isinstance(state, dict) or type(state.get('Running')) is not bool:
+                raise GateError('Startup retained service state unknown')
             if state['Running'] is False:
                 service_stop_states(stack, (name,))
             else:
@@ -1306,7 +1325,7 @@ def start(stack):
         validate_secrets(stack.root)
         sab_offline_preflight(stack.root, int(stack.env['MINIMUM_FREE_GIB']), protected)
         intel_gpu.encoding_check(stack.root, 'jellyfin' in stack.intel_services,
-                                protected, allow_empty=True)
+                                 protected, allow_empty=True, device=stack.render_node())
         protected(stack.root / 'config/qbittorrent/qBittorrent/qBittorrent.conf')
         stack.stop_qbit()
         offline_harden(stack.root)

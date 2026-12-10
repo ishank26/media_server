@@ -1,4 +1,6 @@
 """Offline Intel admission/containment tests; no device opens or containers."""
+# The controller modules live in scripts/linux and are imported via sys.path at runtime.
+# pyright: reportMissingImports=false
 import copy
 import grp
 import importlib
@@ -10,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
+from typing import Any, cast
 import unittest
 from unittest.mock import Mock, patch
 
@@ -39,7 +42,7 @@ class DeviceAdmission(unittest.TestCase):
         return base, dri, drm, pci, selected, node, link
 
     def inspect(self, fixture, *, owner=0, mode=0o660, major=226, minor=128, gid=992,
-                writable_parent=False, group='render'):
+                writable_parent=False, group='render', expected_node=None):
         base, dri, drm, pci, selected, node, link = fixture
         original = Path.lstat
         def metadata(path, *args, **kwargs):
@@ -54,7 +57,7 @@ class DeviceAdmission(unittest.TestCase):
             return original(path, *args, **kwargs)
         with patch.object(intel, 'DRI', dri), patch.object(intel, 'DRM', drm), patch.object(intel, 'PCI', pci), \
              patch.object(Path, 'lstat', metadata), patch.object(intel.grp, 'getgrgid', return_value=SimpleNamespace(gr_name=group)):
-            return intel.inspect_device('0000:00:02.0', '992')
+            return intel.inspect_device('0000:00:02.0', '992', expected_node)
 
     def test_verified_single_intel_render_identity(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -69,7 +72,7 @@ class DeviceAdmission(unittest.TestCase):
         for changed in cases:
             with self.subTest(changed=changed), tempfile.TemporaryDirectory() as directory:
                 with self.assertRaises(GateError):
-                    self.inspect(self.fixture(directory), **changed)
+                    self.inspect(self.fixture(directory), **cast(Any, changed))
 
     def test_nvidia_wrong_driver_wrong_pci_and_namespace_drift_refused(self):
         for reason in ('vendor', 'driver', 'pci', 'minor', 'link'):
@@ -86,30 +89,48 @@ class DeviceAdmission(unittest.TestCase):
                 if reason == 'link': link.unlink(); link.symlink_to('../../elsewhere')
                 with self.assertRaises(GateError): self.inspect(f)
 
+    def test_configured_render_node_must_match_the_verified_device(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self.fixture(directory)
+            value = self.inspect(fixture, expected_node='renderD128')
+            self.assertEqual((value['node'], value['path']), ('renderD128', '/dev/dri/renderD128'))
+            with self.assertRaises(GateError):
+                self.inspect(fixture, expected_node='renderD129')
+
     def test_options_default_off_and_explicit_verified_gid_required(self):
         values = {'JELLYFIN_INTEL_ACCELERATION': 'off', 'PLEX_INTEL_ACCELERATION': 'off',
-                  'INTEL_PCI': '0000:00:02.0', 'INTEL_RENDER_GID': ''}
+                  'INTEL_PCI': '0000:00:02.0', 'INTEL_RENDER_NODE': '', 'INTEL_RENDER_GID': ''}
         intel.validate_options(values)
-        intel.validate_options({**values, 'JELLYFIN_INTEL_ACCELERATION': 'on', 'INTEL_RENDER_GID': '992'})
-        intel.validate_options({**values, 'PLEX_INTEL_ACCELERATION': 'on', 'INTEL_RENDER_GID': '992'})
-        intel.validate_options({**values, 'JELLYFIN_INTEL_ACCELERATION': 'on',
+        verified = {'INTEL_RENDER_NODE': 'renderD129'}
+        intel.validate_options({**values, **verified, 'JELLYFIN_INTEL_ACCELERATION': 'on', 'INTEL_RENDER_GID': '992'})
+        intel.validate_options({**values, **verified, 'PLEX_INTEL_ACCELERATION': 'on', 'INTEL_RENDER_GID': '992'})
+        intel.validate_options({**values, **verified, 'JELLYFIN_INTEL_ACCELERATION': 'on',
                                 'PLEX_INTEL_ACCELERATION': 'on', 'INTEL_RENDER_GID': '992'})
         for changed in ({'INTEL_RENDER_GID': '992'}, {'JELLYFIN_INTEL_ACCELERATION': 'on'},
                         {'PLEX_INTEL_ACCELERATION': 'on'}, {'PLEX_INTEL_ACCELERATION': 'auto'},
                         {'INTEL_PCI': '../../nvidia'},
-                        {'PLEX_INTEL_ACCELERATION': 'on', 'INTEL_RENDER_GID': str(2**31)}):
+                        {'PLEX_INTEL_ACCELERATION': 'on', 'INTEL_RENDER_GID': str(2**31)},
+                        # A node name is required with an explicit opt-in and must be a
+                        # real render index: libva/iHD would otherwise fall back to CPU.
+                        {'JELLYFIN_INTEL_ACCELERATION': 'on', 'INTEL_RENDER_GID': '992', 'INTEL_RENDER_NODE': ''},
+                        {'JELLYFIN_INTEL_ACCELERATION': 'on', 'INTEL_RENDER_GID': '992',
+                         'INTEL_RENDER_NODE': 'renderD999'},
+                        {'JELLYFIN_INTEL_ACCELERATION': 'on', 'INTEL_RENDER_GID': '992',
+                         'INTEL_RENDER_NODE': '/dev/dri/renderD129'},
+                        {'INTEL_RENDER_NODE': 'renderD129'}):
             with self.subTest(changed=changed), self.assertRaises(GateError):
                 intel.validate_options({**values, **changed})
 
 
 class AuthorityAndCache(unittest.TestCase):
-    descriptor = {'source': '/dev/dri/by-path/pci-0000:00:02.0-render', 'gid': 992}
+    descriptor = {'source': '/dev/dri/by-path/pci-0000:00:02.0-render', 'node': 'renderD128',
+                  'path': '/dev/dri/renderD128', 'gid': 992}
 
     def test_effective_enabled_overlay_and_disabled_device_refusal(self):
         binary = os.environ.get('MEDIA_SERVER_COMPOSE_BINARY')
         command = [binary] if binary else ['docker', 'compose']
         environment = {'PATH': os.environ.get('PATH', ''), 'JELLYFIN_INTEL_ACCELERATION': 'on',
-                       'INTEL_RENDER_GID': '992'}
+                       'INTEL_RENDER_NODE': 'renderD128', 'INTEL_RENDER_GID': '992'}
         args = ['--env-file', str(ROOT / '.env.linux.example')]
         for name in ('docker-compose.yml', 'compose.linux.yaml', 'compose.jellyfin-intel.yaml'):
             args += ['-f', str(ROOT / name)]
@@ -128,11 +149,11 @@ class AuthorityAndCache(unittest.TestCase):
     def test_plex_grant_is_separate_and_default_off(self):
         self.assertEqual(intel.validate_options({
             'JELLYFIN_INTEL_ACCELERATION': 'off', 'PLEX_INTEL_ACCELERATION': 'off',
-            'INTEL_PCI': '0000:00:02.0', 'INTEL_RENDER_GID': ''}), None)
+            'INTEL_PCI': '0000:00:02.0', 'INTEL_RENDER_NODE': '', 'INTEL_RENDER_GID': ''}), None)
         binary = os.environ.get('MEDIA_SERVER_COMPOSE_BINARY')
         command = [binary] if binary else ['docker', 'compose']
         environment = {'PATH': os.environ.get('PATH', ''), 'PLEX_INTEL_ACCELERATION': 'on',
-                       'INTEL_RENDER_GID': '992'}
+                       'INTEL_RENDER_NODE': 'renderD128', 'INTEL_RENDER_GID': '992'}
         args = ['--env-file', str(ROOT / '.env.linux.example')]
         for name in ('docker-compose.yml', 'compose.linux.yaml', 'compose.plex-intel.yaml'):
             args += ['-f', str(ROOT / name)]
@@ -152,6 +173,11 @@ class AuthorityAndCache(unittest.TestCase):
                 intel.validate_overlay(source_path, service)
                 source = json.loads('\n'.join(l for l in source_path.read_text().splitlines()
                                                if not l.startswith('#')))
+                renamed = copy.deepcopy(source)
+                renamed['services'][service]['devices'][0]['target'] = '/dev/dri/renderD128'
+                path = Path(directory) / f'{service}-renamed.json'; path.write_text(json.dumps(renamed))
+                with self.subTest(service=service, field='renamed-target'), self.assertRaises(GateError):
+                    intel.validate_overlay(path, service)
                 for field, value in (('devices', []), ('group_add', ['0']), ('privileged', True)):
                     altered = copy.deepcopy(source); altered['services'][service][field] = value
                     path = Path(directory) / f'{service}-overlay.json'; path.write_text(json.dumps(altered))
@@ -368,7 +394,7 @@ class EncodingConfiguration(unittest.TestCase):
         return SimpleNamespace(root=self.root, intel={'gid': 992} if enabled else None,
                                intel_services={'jellyfin'} if enabled else set(),
                                config=Mock(), compose=Mock(side_effect=stop),
-                               inspect=Mock(return_value={'State': state}))
+                               inspect_optional=Mock(return_value={'State': state}))
 
     def test_parser_rejects_duplicate_dtd_entities_oversize_and_unknown_root(self):
         valid = self.xml()
@@ -444,8 +470,8 @@ class EncodingConfiguration(unittest.TestCase):
             intel.configure(stack, native.protected, native.atomic_write)
             stack.config.assert_called_once()
             stack.compose.assert_called_once_with('stop', '--timeout', '20', 'jellyfin')
-            stack.inspect.assert_called_once_with('jellyfin', required=False)
-            self.assertFalse(stack.inspect.return_value['State']['Running'])
+            stack.inspect_optional.assert_called_once_with('jellyfin')
+            self.assertFalse(stack.inspect_optional.return_value['State']['Running'])
             copies = [p for p in self.directory.glob('encoding.before-native-*.xml') if p.read_bytes() == prior]
             self.assertTrue(copies)
             for path in [self.path, *copies]:
@@ -484,7 +510,7 @@ class EncodingConfiguration(unittest.TestCase):
             with self.subTest(failure=failure), self.assertRaises(OSError):
                 intel.configure(stack, native.protected, write)
             self.assertEqual(self.path.read_bytes(), prior)
-            self.assertFalse(stack.inspect.return_value['State']['Running'])
+            self.assertFalse(stack.inspect_optional.return_value['State']['Running'])
             stack.compose.assert_called_once_with('stop', '--timeout', '20', 'jellyfin')
             copies = list(self.directory.glob('encoding.before-native-*.xml'))
             self.assertEqual(len(copies), 0 if failure == 'backup' else 1)
@@ -499,7 +525,7 @@ class EncodingConfiguration(unittest.TestCase):
         for item in states:
             self.save(prior)
             stack = self.stack(True)
-            stack.inspect.return_value = item
+            stack.inspect_optional.return_value = item
             stack.compose.side_effect = None
             write = Mock()
             with self.subTest(item=item), self.assertRaises(GateError):
@@ -527,7 +553,7 @@ class EncodingConfiguration(unittest.TestCase):
         self.assertEqual(copies[0].read_bytes(), prior)
         native.protected(copies[0])
         intel.encoding_check(self.root, True, native.protected)
-        self.assertFalse(stack.inspect.return_value['State']['Running'])
+        self.assertFalse(stack.inspect_optional.return_value['State']['Running'])
 
     def test_readback_drift_fails_with_private_original_retained_and_no_restart(self):
         prior = self.xml()
@@ -536,7 +562,7 @@ class EncodingConfiguration(unittest.TestCase):
         def write(path, payload):
             native.atomic_write(path, self.xml(False) if path == self.path else payload)
         with self.assertRaises(GateError): intel.configure(stack, native.protected, write)
-        self.assertFalse(stack.inspect.return_value['State']['Running'])
+        self.assertFalse(stack.inspect_optional.return_value['State']['Running'])
         stack.compose.assert_called_once_with('stop', '--timeout', '20', 'jellyfin')
         copies = list(self.directory.glob('encoding.before-native-*.xml'))
         self.assertEqual(len(copies), 1)

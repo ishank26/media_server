@@ -376,8 +376,18 @@ chmod 0600 /srv/media-server/config/jellyfin/encoding.xml
 
 Once initialized, locally edit the protected `/srv/media-server/stack.env` only
 after the host prerequisites pass: set `JELLYFIN_INTEL_ACCELERATION=on`, set
-`INTEL_PCI` to the inspected full PCI address, and set `INTEL_RENDER_GID` to its
-numeric render group. Never assume a group number from this document.
+`INTEL_PCI` to the inspected full PCI address, set `INTEL_RENDER_NODE` to the
+inspected render node name (`renderD128`-`renderD191`, for example `renderD129`)
+and set `INTEL_RENDER_GID` to its numeric render group. Never assume a group or
+node number from this document; take both from `inspect-intel`.
+
+The render node name must be the device's real DRM index. libva/iHD resolve a
+DRM device by node name, so mapping the host node onto a different container
+index (for example host `renderD129` renamed to `/dev/dri/renderD128`) fails
+closed with `Failed to a DRM display` and silently drops Jellyfin to software
+transcoding. The controller now rejects that mismatch instead of letting it
+pass: `inspect-intel` must report the same `node` as `INTEL_RENDER_NODE`, and
+the overlay's container target is rendered from that value.
 
 Then, through trusted administration:
 
@@ -426,9 +436,9 @@ exercise transcoding.
 
 Plex's grant remains off by default, including when Jellyfin acceleration is
 enabled. After confirming Plex Pass and the Intel host acceptance, set
-`PLEX_INTEL_ACCELERATION=on` and the same inspected `INTEL_PCI` and
-`INTEL_RENDER_GID` values in the private stack file. Run `streamers` to recreate
-only Plex and Jellyfin with their selected overlays, then complete the controlled
+`PLEX_INTEL_ACCELERATION=on` and the same inspected `INTEL_PCI`,
+`INTEL_RENDER_NODE` and `INTEL_RENDER_GID` values in the private stack file. Run
+`streamers` to recreate only Plex and Jellyfin with their selected overlays, then complete the controlled
 Plex client session. The controller verifies Plex's one render-node mapping,
 render-group access and bounded transcode tmpfs. It does not claim Plex
 hardware acceleration from device access alone; only a real Plex session showing
@@ -436,8 +446,8 @@ hardware acceleration from device access alone; only a real Plex session showing
 leave the grant off and record Plex transcoding as unverified.
 
 To disable an Intel grant, set that service's mode to `off`; preserve
-`INTEL_RENDER_GID` while either service remains enabled, and clear it only after
-both grants are off. Stop the service, run `jellyfin-configure` when changing
+`INTEL_RENDER_NODE` and `INTEL_RENDER_GID` while either service remains enabled,
+and clear both only after both grants are off. Stop the service, run `jellyfin-configure` when changing
 Jellyfin's encoding policy, then use `streamers` to recreate only Plex and
 Jellyfin. Shutdown remains available if the GPU disappears. To restore the prior
 encoding XML, stop Jellyfin and restore the retained private copy locally; the

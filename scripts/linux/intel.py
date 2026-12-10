@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import stat
+from typing import cast
 import xml.etree.ElementTree as ET
 
 from policy import GateError, MOUNTS, require, transcode_tmpfs
@@ -15,7 +16,17 @@ PCI = Path('/sys/bus/pci/devices')
 FFMPEG = '/usr/lib/jellyfin-ffmpeg/ffmpeg'
 FFPROBE = '/usr/lib/jellyfin-ffmpeg/ffprobe'
 VAINFO = '/usr/lib/jellyfin-ffmpeg/vainfo'
-CONTAINER_NODE = '/dev/dri/renderD128'
+# libva/iHD resolve a DRM device by the node's own name: renaming a host
+# ``renderD<n>`` to a different container index makes va_openDriver() fail with
+# "Failed to a DRM display", so the container path must keep the real index.
+DEFAULT_NODE_NAME = 'renderD128'
+NODE_NAME = re.compile(r'renderD(?:12[8-9]|1[3-8][0-9]|19[0-1])')
+CONTAINER_NODE = '/dev/dri/' + DEFAULT_NODE_NAME
+
+
+def node_path(descriptor):
+    """Container-side render node path for a verified device descriptor."""
+    return (descriptor or {}).get('path') or CONTAINER_NODE
 
 
 def validate_options(values):
@@ -24,13 +35,16 @@ def validate_options(values):
     require(re.fullmatch(r'[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]', values['INTEL_PCI']),
             'Intel PCI address must be a canonical full BDF')
     gid = values['INTEL_RENDER_GID']
+    node = values['INTEL_RENDER_NODE']
     enabled = values['JELLYFIN_INTEL_ACCELERATION'] == 'on' or values['PLEX_INTEL_ACCELERATION'] == 'on'
     require(not gid if not enabled
             else re.fullmatch(r'[1-9][0-9]{0,9}', gid) and int(gid) < 2 ** 31,
             'Set the verified render GID only for an explicit Intel opt-in')
+    require(not node if not enabled else NODE_NAME.fullmatch(node) is not None,
+            'Set the verified render node name only for an explicit Intel opt-in')
 
 
-def inspect_device(bdf, expected_gid=None):
+def inspect_device(bdf, expected_gid=None, expected_node=None):
     require(re.fullmatch(r'[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]', bdf), 'Invalid Intel PCI address')
     source = DRI / 'by-path' / ('pci-' + bdf + '-render')
     try:
@@ -48,8 +62,11 @@ def inspect_device(bdf, expected_gid=None):
         require(stat.S_ISCHR(info.st_mode) and info.st_uid == 0 and stat.S_IMODE(info.st_mode) == 0o660,
                 'Render node must be a root-owned mode-0660 character device')
         major, minor = os.major(info.st_rdev), os.minor(info.st_rdev)
-        require(major == 226 and 128 <= minor <= 191 and node.name == 'renderD' + str(minor),
+        require(major == 226 and 128 <= minor <= 191 and node.name == 'renderD' + str(minor)
+                and NODE_NAME.fullmatch(node.name) is not None,
                 'Render character major/minor mismatch')
+        require(not expected_node or expected_node == node.name,
+                'Configured render node does not match the inspected Intel GPU')
         require(source.resolve(strict=True) == node and grp.getgrgid(info.st_gid).gr_name == 'render',
                 'Render link/GID ownership mismatch')
         require(expected_gid is None or info.st_gid == int(expected_gid), 'Configured render GID drift')
@@ -61,7 +78,7 @@ def inspect_device(bdf, expected_gid=None):
                 and (device / 'driver').resolve(strict=True).name == 'i915'
                 and (DRM / node.name / 'dev').read_text().strip() == f'{major}:{minor}',
                 'Render node is not the selected Intel i915 PCI GPU')
-        return {'source': str(source), 'node': str(node), 'pci': bdf,
+        return {'source': str(source), 'node': node.name, 'path': '/dev/dri/' + node.name, 'pci': bdf,
                 'gid': info.st_gid, 'major': major, 'minor': minor}
     except (OSError, ValueError, KeyError):
         raise GateError('Intel device identity/permissions unavailable; acceleration stays blocked') from None
@@ -74,8 +91,9 @@ def validate_overlay(path, service):
     except (OSError, ValueError):
         raise GateError('Intel overlay unavailable or invalid') from None
     expected = {'services': {service: {'devices': [{'source': '/dev/dri/by-path/pci-${INTEL_PCI}-render',
-                 'target': CONTAINER_NODE, 'permissions': 'rw'}], 'group_add': ['${INTEL_RENDER_GID}']}}}
-    require(value == expected, 'Intel overlay may grant only one render node and its group')
+                 'target': '/dev/dri/${INTEL_RENDER_NODE}', 'permissions': 'rw'}],
+                 'group_add': ['${INTEL_RENDER_GID}']}}}
+    require(value == expected, 'Intel overlay may grant only one render node, under its real index, and its group')
 
 
 def live_devices(name, host, intel, uid, gid, intel_services=()):
@@ -85,7 +103,7 @@ def live_devices(name, host, intel, uid, gid, intel_services=()):
     if name == 'gluetun':
         expected = [{'PathOnHost': '/dev/net/tun', 'PathInContainer': '/dev/net/tun', 'CgroupPermissions': 'rwm'}]
     elif name in intel_services and intel is not None:
-        expected = [{'PathOnHost': intel['source'], 'PathInContainer': CONTAINER_NODE, 'CgroupPermissions': 'rw'}]
+        expected = [{'PathOnHost': intel['source'], 'PathInContainer': node_path(intel), 'CgroupPermissions': 'rw'}]
     else:
         expected = []
     require(devices == expected, f'{name}: live device mapping drift')
@@ -132,8 +150,8 @@ def live_transcode_mounts(name, mounts):
     return binds
 
 
-def encoding_policy(enabled):
-    return {'HardwareAccelerationType': 'vaapi' if enabled else 'none', 'VaapiDevice': CONTAINER_NODE,
+def encoding_policy(enabled, device=None):
+    return {'HardwareAccelerationType': 'vaapi' if enabled else 'none', 'VaapiDevice': device or CONTAINER_NODE,
             'TranscodingTempPath': '/transcode', 'EnableHardwareEncoding': 'true' if enabled else 'false',
             'EnableTonemapping': 'false', 'EnableVppTonemapping': 'false',
             'EnableIntelLowPowerH264HwEncoder': 'false', 'EnableIntelLowPowerHevcHwEncoder': 'false',
@@ -148,6 +166,13 @@ def cache_statistics(payload, service='jellyfin'):
             f'{service.capitalize()} transcode cache is not the bounded 512 MiB tmpfs')
 
 
+def verified_intel(stack, service, message):
+    """Return the verified Intel descriptor, narrowing the optional stack field."""
+    intel = stack.intel
+    require(intel is not None and service in stack.intel_services, message)
+    return cast(dict, intel)
+
+
 def capabilities(stack):
     """Require the configured Jellyfin identity to open the fixed Intel VAAPI node.
 
@@ -159,21 +184,21 @@ def capabilities(stack):
     """
     require(stack.intel is not None and 'jellyfin' in stack.intel_services,
             'Jellyfin Intel acceleration must be explicitly opted in')
+    descriptor = verified_intel(stack, 'jellyfin', 'Jellyfin Intel acceleration must be explicitly opted in')
     uid = stack.env['MEDIA_SERVER_UID']
     groups = stack.execute('jellyfin', 'id', '-G', user=uid).stdout.decode().split()
-    require(str(stack.intel['gid']) in groups, 'Jellyfin service UID lacks render group access')
+    require(str(descriptor['gid']) in groups, 'Jellyfin service UID lacks render group access')
     result = stack.execute('jellyfin', 'env', 'LIBVA_DRIVER_NAME=iHD', VAINFO,
-                           '--display', 'drm', '--device', CONTAINER_NODE, user=uid)
+                           '--display', 'drm', '--device', node_path(descriptor), user=uid)
     validate_vainfo(result.stdout)
 
 
 def plex_capabilities(stack):
-    require(stack.intel is not None and 'plex' in stack.intel_services,
-            'Plex Intel acceleration must be explicitly opted in')
+    descriptor = verified_intel(stack, 'plex', 'Plex Intel acceleration must be explicitly opted in')
     groups = stack.execute('plex', 'id', '-G', 'plex', user='plex').stdout.decode().split()
-    require(str(stack.intel['gid']) in groups, 'Plex service user lacks the render group')
+    require(str(descriptor['gid']) in groups, 'Plex service user lacks the render group')
     for mode in ('-r', '-w'):
-        stack.execute('plex', 'test', mode, CONTAINER_NODE, user='plex')
+        stack.execute('plex', 'test', mode, node_path(descriptor), user='plex')
 
 
 def validate_vainfo(payload):
@@ -203,14 +228,14 @@ def encoding_xml(path, protect):
     return encoding_snapshot(path, protect)[0]
 
 
-def encoding_check(root, enabled, protect, allow_empty=False):
+def encoding_check(root, enabled, protect, allow_empty=False, device=None):
     path = root / 'config/jellyfin/encoding.xml'
     if allow_empty and not path.exists():
         require(not any((root / 'config/jellyfin').iterdir()), 'Jellyfin state missing encoding configuration')
         require(not enabled, 'Initialize Jellyfin locally with acceleration OFF before opt-in')
         return
     xml = encoding_xml(path, protect)
-    require(all(xml.findtext(k) == v for k, v in encoding_policy(enabled).items())
+    require(all(xml.findtext(k) == v for k, v in encoding_policy(enabled, device).items())
             and [c.text for c in xml.findall('HardwareDecodingCodecs/string')] == (['h264'] if enabled else []),
             'Jellyfin encoding/cache policy drift; run explicit jellyfin-configure after stopping it')
 
@@ -218,7 +243,7 @@ def encoding_check(root, enabled, protect, allow_empty=False):
 def configure(stack, protect, write):
     stack.config()
     stack.compose('stop', '--timeout', '20', 'jellyfin')
-    item = stack.inspect('jellyfin', required=False)
+    item = stack.inspect_optional('jellyfin')
     require(item is None or isinstance(item, dict) and isinstance(item.get('State'), dict)
             and item['State'].get('Running') is False,
             'Stop Jellyfin before editing encoding configuration')
@@ -228,7 +253,8 @@ def configure(stack, protect, write):
     previous = path.with_name('encoding.before-native-' + os.urandom(6).hex() + '.xml')
     write(previous, original)
     enabled = 'jellyfin' in stack.intel_services
-    for key, value in encoding_policy(enabled).items():
+    device = node_path(stack.intel)
+    for key, value in encoding_policy(enabled, device).items():
         element = xml.find(key)
         if element is None:
             element = ET.SubElement(xml, key)
@@ -240,16 +266,16 @@ def configure(stack, protect, write):
     if enabled:
         ET.SubElement(codecs, 'string').text = 'h264'
     write(path, ET.tostring(xml, encoding='utf-8', xml_declaration=True))
-    encoding_check(stack.root, enabled, protect)
+    encoding_check(stack.root, enabled, protect, device=device)
 
 
-def ffmpeg_commands(directory):
+def ffmpeg_commands(directory, device=None):
     """Fixed two-second H264 fixture; mandatory hardware frames prohibit fallback."""
     source, encoded = directory + '/source.mp4', directory + '/encoded.mp4'
     common = [FFMPEG, '-nostdin', '-hide_banner', '-loglevel', 'error', '-y']
     return [common + ['-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24', '-t', '2', '-an',
                       '-c:v', 'libx264', '-profile:v', 'main', '-threads', '2', '-pix_fmt', 'yuv420p', '-fs', '8388608', source],
-            common + ['-hwaccel', 'vaapi', '-hwaccel_device', CONTAINER_NODE,
+            common + ['-hwaccel', 'vaapi', '-hwaccel_device', device or CONTAINER_NODE,
                       '-hwaccel_output_format', 'vaapi', '-i', source, '-t', '2', '-an',
                       '-vf', 'scale_vaapi=w=160:h=90:format=nv12', '-c:v', 'h264_vaapi',
                       '-b:v', '500k', '-fs', '8388608', encoded],
@@ -275,14 +301,15 @@ def acceptance(stack, protect):
     require(stack.intel is not None and 'jellyfin' in stack.intel_services,
             'Jellyfin Intel acceleration is OFF; no GPU acceptance runs')
     stack.containment(('jellyfin',))
-    encoding_check(stack.root, True, protect)
+    device = node_path(verified_intel(stack, 'jellyfin', 'Jellyfin Intel acceleration is OFF; no GPU acceptance runs'))
+    encoding_check(stack.root, True, protect, device=device)
     uid = stack.env['MEDIA_SERVER_UID']
     run = lambda *args: stack.execute('jellyfin', *args, user=uid)
     capabilities(stack)
     directory = '/transcode/native-intel-test-' + os.urandom(8).hex()
     run('mkdir', '-m', '700', directory)
     try:
-        commands = ffmpeg_commands(directory)
+        commands = ffmpeg_commands(directory, device)
         run(*commands[0])
         run('env', 'LIBVA_DRIVER_NAME=iHD', *commands[1])
         fixture_result(run(*commands[2]).stdout)

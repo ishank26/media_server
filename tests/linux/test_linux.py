@@ -1,4 +1,5 @@
 """Deterministic negative checks; no Docker daemon, VPN, media, or /srv writes."""
+# pyright: reportMissingImports=false
 import copy
 from contextlib import redirect_stdout
 import io
@@ -133,7 +134,7 @@ class ComposeTests(unittest.TestCase):
                                             'Memory': MEMORY_MIB[name] * 1024 ** 2,
                                             'MemorySwap': MEMORY_MIB[name] * 1024 ** 2,
                                             'PidsLimit': 512, 'NanoCpus': CPU_MAX[name] * 10 ** 9}}
-        stack.inspect = lambda name: objects[name]
+        stack.inspect_optional = lambda name: objects[name]
         stack.vpn_contract()
         objects['gluetun']['HostConfig']['CapAdd'] = ['CAP_NET_ADMIN']
         stack.vpn_contract()
@@ -195,8 +196,9 @@ class StreamerStartupTests(unittest.TestCase):
         return SimpleNamespace(
             root=Path('/srv/media-server'), env={'MINIMUM_FREE_GIB': '200'},
             intel_services=set(), model=model, config=Mock(return_value=model),
+            render_node=Mock(return_value='/dev/dri/renderD128'),
             compose=Mock(return_value=SimpleNamespace(returncode=0)),
-            inspect=Mock(side_effect=lambda name, required=True: states.get(name)),
+            inspect_optional=Mock(side_effect=lambda name: states.get(name)),
             wait=Mock(side_effect=lambda test, timeout=120: self.assertTrue(test())),
             containment=Mock())
 
@@ -231,7 +233,7 @@ class StreamerStartupTests(unittest.TestCase):
              self.assertRaises(GateError):
             native.start_streamers(stack)
         stack.compose.assert_not_called()
-        stack.inspect.side_effect = lambda name, required=True: {'State': {}} if name == 'gluetun' else states.get(name)
+        stack.inspect_optional.side_effect = lambda name: {'State': {}} if name == 'gluetun' else states.get(name)
         with patch.object(native, 'validate_storage'), patch.object(native.intel_gpu, 'encoding_check'), \
              self.assertRaises(GateError):
             native.start_streamers(stack)
@@ -242,12 +244,12 @@ class StreamerStartupTests(unittest.TestCase):
                   'jellyfin': {'State': {'Running': True}}}
         stack = self.stack(states)
         calls = {'qbittorrent': 0}
-        def inspect(name, required=True):
+        def inspect_optional(name):
             if name == 'qbittorrent':
                 calls['qbittorrent'] += 1
                 return {'State': {'Running': calls['qbittorrent'] >= 2}}
             return states.get(name)
-        stack.inspect.side_effect = inspect
+        stack.inspect_optional.side_effect = inspect_optional
         with patch.object(native, 'validate_storage'), patch.object(native.intel_gpu, 'encoding_check'), \
              self.assertRaises(GateError):
             native.start_streamers(stack)
@@ -286,7 +288,7 @@ class StoppedProofTests(unittest.TestCase):
         states = {name: None for name in policy.NETWORKS}
         states['gluetun'] = gluetun
         stack = native.Stack.__new__(native.Stack)
-        stack.inspect = Mock(side_effect=lambda name, required=True: states[name])
+        stack.inspect_optional = Mock(side_effect=lambda name: states[name])
         return stack
 
     def test_absent_or_exact_boolean_false_is_proven_stopped(self):
@@ -364,7 +366,7 @@ class LocalTests(unittest.TestCase):
     def test_containment_rejects_running_disabled_service(self):
         stack = SimpleNamespace(env={'DISABLED_SERVICES': 'plex'}, model={'services': {}},
                                 hardware=lambda: None,
-                                inspect=lambda name, required=True: {'State': {'Running': True}})
+                                inspect_optional=lambda name: {'State': {'Running': True}})
         with self.assertRaisesRegex(GateError, 'plex: disabled service is running'):
             native.Stack.containment(stack)
 

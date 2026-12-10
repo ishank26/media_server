@@ -5,7 +5,7 @@
       "devices": [
         {
           "source": "/dev/dri/by-path/pci-${INTEL_PCI}-render",
-          "target": "/dev/dri/renderD128",
+          "target": "/dev/dri/${INTEL_RENDER_NODE}",
           "permissions": "rw"
         }
       ],
